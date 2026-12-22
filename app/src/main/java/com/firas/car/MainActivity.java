@@ -28,6 +28,46 @@ import java.util.Scanner;
 public class MainActivity extends Activity {
     private WebView web;
     private ExoPlayer player;
+    private WebView yt;
+    private android.view.View video;
+    private WebChromeClient.CustomViewCallback videoDone;
+
+    private void openYoutube(double x, double y, double w, double h) {
+        closeYoutube();
+        yt = new WebView(this);
+        yt.getSettings().setJavaScriptEnabled(true);
+        yt.getSettings().setDomStorageEnabled(true);
+        yt.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, String url) { return !url.startsWith("https://"); }
+        });
+        yt.setWebChromeClient(new WebChromeClient() {
+            @Override public void onShowCustomView(android.view.View view, CustomViewCallback cb) {
+                video = view; videoDone = cb;
+                addContentView(video, new android.widget.FrameLayout.LayoutParams(-1, -1));
+            }
+            @Override public void onHideCustomView() { removeVideo(); }
+        });
+        int W = web.getWidth(), H = web.getHeight();
+        android.widget.FrameLayout.LayoutParams p = new android.widget.FrameLayout.LayoutParams((int) (w * W), (int) (h * H));
+        p.gravity = android.view.Gravity.TOP | android.view.Gravity.LEFT;
+        p.leftMargin = (int) (x * W);
+        p.topMargin = (int) (y * H);
+        addContentView(yt, p);
+        yt.loadUrl("https://m.youtube.com/");
+    }
+    private void removeVideo() {
+        if (video == null) return;
+        ((android.view.ViewGroup) video.getParent()).removeView(video);
+        video = null;
+        videoDone.onCustomViewHidden();
+    }
+    private void closeYoutube() {
+        removeVideo();
+        if (yt == null) return;
+        ((android.view.ViewGroup) yt.getParent()).removeView(yt);
+        yt.destroy();
+        yt = null;
+    }
     private android.media.session.MediaSession session;
 
     private void createSession() {
@@ -174,8 +214,8 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) { load(); }
-    @Override public void onBackPressed() { }
-    @Override protected void onDestroy() { ((android.location.LocationManager) getSystemService(LOCATION_SERVICE)).removeUpdates(where); release(); session.release(); if (tts != null) tts.shutdown(); super.onDestroy(); }
+    @Override public void onBackPressed() { if (video != null) removeVideo(); else if (yt != null && yt.canGoBack()) yt.goBack(); }
+    @Override protected void onDestroy() { ((android.location.LocationManager) getSystemService(LOCATION_SERVICE)).removeUpdates(where); closeYoutube(); release(); session.release(); if (tts != null) tts.shutdown(); super.onDestroy(); }
 
     private void release() { if (player != null) player.release(); player = null; }
 
@@ -272,6 +312,15 @@ public class MainActivity extends Activity {
             am.dispatchMediaKeyEvent(new android.view.KeyEvent(1, code));
         }
         @JavascriptInterface public void btSettings() { startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)); }
+        @JavascriptInterface public void youtube(final double x, final double y, final double w, final double h) { runOnUiThread(() -> openYoutube(x, y, w, h)); }
+        @JavascriptInterface public void youtubeClose() { runOnUiThread(() -> closeYoutube()); }
+        @JavascriptInterface public void youtubeMoving(final boolean moving) {
+            runOnUiThread(() -> {
+                if (yt == null) return;
+                if (moving) removeVideo();
+                yt.setVisibility(moving ? android.view.View.INVISIBLE : android.view.View.VISIBLE);
+            });
+        }
         @JavascriptInterface public void open(String pkg) {
             Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
             if (i != null) startActivity(i);
