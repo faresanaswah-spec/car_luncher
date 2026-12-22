@@ -28,6 +28,39 @@ import java.util.Scanner;
 public class MainActivity extends Activity {
     private WebView web;
     private ExoPlayer player;
+    private android.media.session.MediaSession session;
+
+    private void createSession() {
+        session = new android.media.session.MediaSession(this, "CarLauncher");
+        session.setFlags(3);
+        session.setCallback(new android.media.session.MediaSession.Callback() {
+            @Override public void onPlay() { if (player != null) { player.prepare(); player.play(); } }
+            @Override public void onPause() { if (player != null) player.pause(); }
+            @Override public void onSkipToNext() { js("step(1)"); }
+            @Override public void onSkipToPrevious() { js("step(-1)"); }
+        });
+    }
+    private void playState(boolean playing) {
+        session.setPlaybackState(new android.media.session.PlaybackState.Builder()
+            .setActions(1 | 2 | 4 | 16 | 32 | 512)
+            .setState(playing ? 3 : 2, -1, 1f).build());
+    }
+
+    // أزرار المقود أثناء ظهور اللانشر
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        int k = e.getKeyCode();
+        boolean next = k == 87, prev = k == 88, pp = k == 85 || k == 79 || k == 126 || k == 127;
+        if (session == null || !session.isActive() || !(next || prev || pp)) return super.dispatchKeyEvent(e);
+        if (e.getAction() == 0 && e.getRepeatCount() == 0) {
+            if (next) js("step(1)");
+            else if (prev) js("step(-1)");
+            else if (player != null) {
+                if (k == 127 || (k != 126 && player.isPlaying())) player.pause();
+                else { player.prepare(); player.play(); }
+            }
+        }
+        return true;
+    }
     private long lastGps;
     private final android.location.LocationListener where = new android.location.LocationListener() {
         @Override public void onLocationChanged(android.location.Location l) {
@@ -62,6 +95,7 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         web = new WebView(this);
         setContentView(web);
+        createSession();
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -141,7 +175,7 @@ public class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) { load(); }
     @Override public void onBackPressed() { }
-    @Override protected void onDestroy() { ((android.location.LocationManager) getSystemService(LOCATION_SERVICE)).removeUpdates(where); release(); if (tts != null) tts.shutdown(); super.onDestroy(); }
+    @Override protected void onDestroy() { ((android.location.LocationManager) getSystemService(LOCATION_SERVICE)).removeUpdates(where); release(); session.release(); if (tts != null) tts.shutdown(); super.onDestroy(); }
 
     private void release() { if (player != null) player.release(); player = null; }
 
@@ -153,7 +187,7 @@ public class MainActivity extends Activity {
             .build();
         player.setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true);
         player.addListener(new Player.Listener() {
-            @Override public void onIsPlayingChanged(boolean playing) { js("state(" + playing + ")"); }
+            @Override public void onIsPlayingChanged(boolean playing) { playState(playing); js("state(" + playing + ")"); }
             @Override public void onPlaybackStateChanged(int st) { if (st == Player.STATE_ENDED) js("step(1)"); }
             @Override public void onMediaMetadataChanged(androidx.media3.common.MediaMetadata md) {
                 if (md.title != null) js("rds(" + JSONObject.quote(md.title.toString()) + ")");
@@ -168,6 +202,8 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 release();
                 createPlayer();
+                session.setActive(true);
+                playState(true);
                 player.setMediaItem(MediaItem.fromUri(url));
                 player.prepare();
                 player.play();
@@ -229,6 +265,13 @@ public class MainActivity extends Activity {
             try { startActivity(new Intent(android.provider.Settings.ACTION_HOME_SETTINGS)); }
             catch (Exception e) { runOnUiThread(() -> js("say('اضغط زر Home ثم اختر لانشر السيارة دائماً')")); }
         }
+        @JavascriptInterface public void bluetooth() { runOnUiThread(() -> { release(); session.setActive(false); }); }
+        @JavascriptInterface public void key(int code) {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            am.dispatchMediaKeyEvent(new android.view.KeyEvent(0, code));
+            am.dispatchMediaKeyEvent(new android.view.KeyEvent(1, code));
+        }
+        @JavascriptInterface public void btSettings() { startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)); }
         @JavascriptInterface public void open(String pkg) {
             Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
             if (i != null) startActivity(i);

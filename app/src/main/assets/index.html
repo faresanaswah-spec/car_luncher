@@ -56,10 +56,15 @@ body.tuned #clock{font-size:8vh}
 #setup{display:none;position:fixed;top:0;left:0;right:0;bottom:0;z-index:2000;background:var(--card);overflow:auto;padding:3vh;text-align:center}
 #setup button{flex:none;min-width:18vw}#setup .row{justify-content:center;flex-wrap:wrap;margin:1vh 0}
 #setup svg{width:14vh;height:14vh;display:block;margin:auto}#setup button.sel{outline:4px solid var(--gold)}
+#model{font:inherit;font-size:3.4vh;padding:1.5vh;border-radius:14px;border:1px solid var(--gold);text-align:center;width:60%}
 #colors button{min-width:12vh;height:10vh}
+main{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+body.full main{grid-template-columns:minmax(0,1fr)}
+aside,.box,#dial{min-width:0}
+#rds{max-width:100%;unicode-bidi:plaintext}
 </style></head><body>
 <div id="stars"></div><div id="orb" onclick="force=!night();sky()"></div><div id="road"></div>
-<div id="setup"><h2>اختر سيارتك</h2><div class="row" id="types"></div><div class="row" id="colors"></div>
+<div id="setup"><h2>اختر سيارتك</h2><div class="row" id="types"></div><div class="row" id="colors"></div><input id="model" placeholder="الشركة والموديل (اختياري)">
 <div class="row"><button onclick="$('file').click()">صورتي الخاصة</button><button onclick="Car.setHome()">تثبيته لانشر أساسي</button><button id="pp2" class="on" onclick="done()">حفظ وابدأ</button></div></div>
 <main><div id="wrap"><div id="map"></div>
 <div class="over" id="find"><input id="q" placeholder="ابحث عن شارع أو منطقة في الأردن" onkeydown="if(event.keyCode==13)find()"><button onclick="find()">بحث</button></div>
@@ -70,8 +75,8 @@ body.tuned #clock{font-size:8vh}
 <div id="tools"><button onclick="center()">موقعي</button><button onclick="go()">ملاحة</button><button onclick="home()">البيت</button><button onclick="saveHome()">حفظ البيت</button><button onclick="setup()">سيارتي</button><button onclick="full()">تكبير</button></div></div><aside>
 <header><div id="clock"></div><div id="date"></div></header>
 <div class="box" id="player"><div id="dial"><div id="freq">-- FM</div><div id="rds">RDS</div><div id="scale"><div id="nums"><span>88</span><span>92</span><span>96</span><span>100</span><span>104</span><span>108</span></div><div id="needle"></div></div></div><div id="now">اختر راديو أو أغنية</div>
-<div class="row"><button onclick="step(-1)">السابق</button><button id="pp" onclick="Car.toggle()">تشغيل</button><button onclick="step(1)">التالي</button></div></div>
-<div class="box row" id="tabs"><button class="on" onclick="tab(this);radio()">الراديو</button><button onclick="tab(this);music()">الموسيقى</button><button onclick="tab(this);feeds()">الأخبار</button><button onclick="tab(this);apps()">التطبيقات</button></div>
+<div class="row"><button onclick="ctrl(-1)">السابق</button><button id="pp" onclick="ctrl(0)">تشغيل</button><button onclick="ctrl(1)">التالي</button></div></div>
+<div class="box row" id="tabs"><button class="on" onclick="tab(this);radio()">الراديو</button><button onclick="tab(this);music()">الموسيقى</button><button onclick="tab(this);bt()">بلوتوث</button><button onclick="tab(this);feeds()">الأخبار</button><button onclick="tab(this);apps()">التطبيقات</button></div>
 <div class="box" id="list"></div>
 </aside></main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
@@ -82,7 +87,7 @@ var FEEDS=[{n:'أخبار الأردن (Google)',u:'https://news.google.com/rss?
 var cur='radio',feed='';
 function load(k){try{return JSON.parse(localStorage[k])}catch(e){return null}}
 function save(k,v){try{localStorage[k]=JSON.stringify(v)}catch(e){}}
-if(!window.Car){var demo=new Audio();window.Car={play:function(u){demo.src=u;demo.play().then(function(){state(true)},function(){failed()})},toggle:function(){if(demo.paused)demo.play();else demo.pause();state(!demo.paused)},songs:function(){return '[]'},apps:function(){return '[]'},open:function(){},setHome:function(){},nav:function(){},rss:function(){setTimeout(function(){$('list').textContent='الأخبار تعمل داخل التطبيق المثبت فقط'})},gps:function(){say('الموقع يعمل داخل التطبيق المثبت')},locate:function(){navigator.geolocation.watchPosition(function(p){var c=p.coords;pos(c.latitude,c.longitude,c.speed||0,c.heading)},function(){say('المعاينة لا تحدد الموقع، ثبّت التطبيق')},{enableHighAccuracy:true})},speak:function(t){if(window.speechSynthesis){var u=new SpeechSynthesisUtterance(t);u.lang='ar';speechSynthesis.speak(u)}}}}
+if(!window.Car){var demo=new Audio();window.Car={play:function(u){demo.src=u;demo.play().then(function(){state(true)},function(){failed()})},toggle:function(){if(demo.paused)demo.play();else demo.pause();state(!demo.paused)},songs:function(){return '[]'},apps:function(){return '[]'},open:function(){},bluetooth:function(){},key:function(){},btSettings:function(){},setHome:function(){},nav:function(){},rss:function(){setTimeout(function(){$('list').textContent='الأخبار تعمل داخل التطبيق المثبت فقط'})},gps:function(){say('الموقع يعمل داخل التطبيق المثبت')},locate:function(){navigator.geolocation.watchPosition(function(p){var c=p.coords;pos(c.latitude,c.longitude,c.speed||0,c.heading)},function(){say('المعاينة لا تحدد الموقع، ثبّت التطبيق')},{enableHighAccuracy:true})},speak:function(t){if(window.speechSynthesis){var u=new SpeechSynthesisUtterance(t);u.lang='ar';speechSynthesis.speak(u)}}}}
 var queue=[],at=0,force=null;
 function $(i){return document.getElementById(i)}
 function night(){if(force!==null)return force;var h=new Date().getHours();return h<6||h>=18}
@@ -96,7 +101,11 @@ function freq(n){if(/القاهرة/.test(n))return 0;var m=n.match(/\b(8[89]|9\
 function rds(t){$('rds').textContent='RDS ♪ '+t}
 function dial(x){$('rds').textContent='RDS';var fm=x.u.indexOf('content:')!==0,f=freq(x.n);$('player').className=fm?'box fm':'box';document.body.classList.toggle('tuned',fm);
 $('freq').textContent=f?f.toFixed(1)+' FM':'بث إنترنت';$('needle').style.left=(f?(f-88)*5:0)+'%'}
-function play(i){if(!queue.length)return;at=(i+queue.length)%queue.length;$('now').textContent=queue[at].n;dial(queue[at]);if(queue[at].u.indexOf('content:')!==0)save('last',queue[at]);state(false);Car.play(queue[at].u)}
+var btMode=false;
+function bt(){cur='bt';btMode=true;Car.bluetooth();dial({n:'',u:'content:'});state(false);$('now').textContent='صوت الهاتف عبر البلوتوث';
+show([{n:'تشغيل / إيقاف',k:85},{n:'الأغنية التالية',k:87},{n:'الأغنية السابقة',k:88},{n:'إعدادات البلوتوث'}],function(i,x){if(x.k)Car.key(x.k);else Car.btSettings()})}
+function ctrl(d){if(btMode)Car.key(d<0?88:d>0?87:85);else if(d)step(d);else Car.toggle()}
+function play(i){btMode=false;if(!queue.length)return;at=(i+queue.length)%queue.length;$('now').textContent=queue[at].n;dial(queue[at]);if(queue[at].u.indexOf('content:')!==0)save('last',queue[at]);state(false);Car.play(queue[at].u)}
 function step(d){play(at+d)}
 function state(p){$('pp').textContent=p?'إيقاف':'تشغيل'}
 function failed(c){$('now').textContent='تعذر التشغيل، جرّب غيرها '+(c||'');state(false)}
@@ -132,14 +141,17 @@ var my=load('mycar')||{t:1,c:0};
 function svg(t,c){var g='fill="#2b4466"',y=[3,4,3,2][t],h=[34,32,34,36][t],w=[18,19,22,20][t],x=20-w/2;
 var glass='<path d="M'+(x+2)+' 14q'+(w/2-2)+'-4 '+(w-4)+' 0l-1 5H'+(x+3)+'Z" '+g+'/>';
 var back=['<path d="M15 27h10l1 4q-6 2-12 0Z" '+g+'/>','<path d="M14 30h12l1 4q-7 2-14 0Z" '+g+'/>','<path d="M12 31h16v3H12ZM14 21h2v9h-2ZM24 21h2v9h-2Z" '+g+'/>','<rect x="'+(x+2)+'" y="23" width="'+(w-4)+'" height="13" fill="#555c66"/>'][t];
-return '<svg viewBox="0 0 40 40"><rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+[8,8,5,4][t]+'" fill="'+COLORS[c]+'" stroke="#1a73e8" stroke-width="1.5"/>'+glass+back+'</svg>'}
+var wheels='';[[x-2,y+5],[x+w-2,y+5],[x-2,y+h-12],[x+w-2,y+h-12]].forEach(function(q){wheels+='<rect x="'+q[0]+'" y="'+q[1]+'" width="4" height="7" rx="2" fill="#0b0c10"/>'});
+var shine='<rect x="'+(x+3)+'" y="'+(y+3)+'" width="4" height="'+(h-7)+'" rx="2" fill="#fff" fill-opacity=".45"/><rect x="'+(x+w-5)+'" y="'+(y+3)+'" width="3" height="'+(h-7)+'" rx="1.5" fill="#000" fill-opacity=".22"/><path d="M'+x+' 16l-3 1v3l3-1ZM'+(x+w)+' 16l3 1v3l-3-1Z" fill="'+COLORS[c]+'"/><rect x="'+(x+3)+'" y="'+(y+1)+'" width="4" height="2" fill="#fff6c0"/><rect x="'+(x+w-7)+'" y="'+(y+1)+'" width="4" height="2" fill="#fff6c0"/><rect x="'+(x+3)+'" y="'+(y+h-3)+'" width="4" height="2" fill="#e0252b"/><rect x="'+(x+w-7)+'" y="'+(y+h-3)+'" width="4" height="2" fill="#e0252b"/>';
+return '<svg viewBox="0 0 40 40"><ellipse cx="22" cy="22" rx="13" ry="18" fill="#000" fill-opacity=".3"/>'+wheels+'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+[8,8,5,4][t]+'" fill="'+COLORS[c]+'" stroke="#1a73e8" stroke-width="1.5"/>'+shine+glass+back+'</svg>'}
 function carHtml(){var p=load('car');return p&&p.indexOf('data:image/')===0?'<img src="'+p+'">':svg(my.t,my.c)}
 function setup(){$('types').textContent='';$('colors').textContent='';
 TYPES.forEach(function(n,i){var b=document.createElement('button');b.innerHTML=svg(i,my.c)+n;b.className=i==my.t?'sel':'';b.onclick=function(){pickCar(i,my.c)};$('types').appendChild(b)});
 COLORS.forEach(function(c,i){var b=document.createElement('button');b.style.background=c;b.className=i==my.c?'sel':'';b.onclick=function(){pickCar(my.t,i)};$('colors').appendChild(b)});
 $('setup').style.display='block'}
 function pickCar(t,c){my={t:t,c:c};try{localStorage.removeItem('car')}catch(e){}setup()}
-function done(){save('mycar',my);$('setup').style.display='none';if(me)me.setIcon(carIcon())}
+function tag(){if(!me)return;me.unbindTooltip();if(my.m){var n=document.createElement('span');n.textContent=my.m;me.bindTooltip(n,{direction:'bottom',offset:[0,22],permanent:true,className:'poi'})}}
+function done(){my.m=$('model').value.trim();save('mycar',my);tag();$('setup').style.display='none';if(me)me.setIcon(carIcon())}
 function carIcon(){return L.divIcon({className:'car',iconSize:[48,48],html:carHtml()})}
 function carPic(f){if(!f)return;var r=new FileReader();r.onload=function(){var i=new Image();i.onload=function(){var c=document.createElement('canvas'),k=128/Math.max(i.width,i.height);c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);save('car',c.toDataURL());done();if(me)me.setIcon(carIcon())};i.src=r.result};r.readAsDataURL(f)}
 function stop(){dest=null;steps=[];$('turn').style.display='none';if(line){map.removeLayer(line);line=null}}
@@ -184,12 +196,13 @@ map.on('contextmenu',function(e){show_place([e.latlng.lat,e.latlng.lng]);say('ا
 map.on('dragstart',function(){follow=false;touched=Date.now()});
 window.pos=function(a,b,sp,hd){var c={latitude:a,longitude:b,speed:sp,heading:hd};here=[c.latitude,c.longitude];
 $('kmh').textContent=Math.round((c.speed||0)*3.6);
-if(!me){me=L.marker(here,{zIndexOffset:1000,icon:carIcon()}).addTo(map);map.setView(here,16)}
+if(!me){me=L.marker(here,{zIndexOffset:1000,icon:carIcon()}).addTo(map);map.setView(here,16);tag()}
 me.setLatLng(here);
-if(c.heading>=0&&c.speed>1&&me.getElement())me.getElement().firstChild.style.transform='rotate('+c.heading+'deg)';
+if(c.heading>=0&&c.speed>1&&me.getElement()&&me.getElement().firstChild.tagName!='IMG')me.getElement().firstChild.style.transform='rotate('+c.heading+'deg)';
 if(!follow&&c.speed>2&&Date.now()-touched>10000){follow=true;map.setView(here,16)}
 places();guide();if(follow){map.panTo(here);if(!dest)street()}};Car.locate();
 }else say('الخريطة تحتاج إنترنت');
+$('model').value=my.m||'';
 // أول تشغيل: اختيار السيارة، وبعدها استئناف آخر محطة
 if(!load('mycar'))setup();
 else{var last=load('last');if(last){queue=load('radio')||BASE;var n=queue.map(function(r){return r.u}).indexOf(last.u);if(n<0){queue=[last];n=0}play(n)}}
