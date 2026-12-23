@@ -14,6 +14,16 @@ android {
         versionName "1.0"
     }
 
+    signingConfigs {
+        debug {
+            storeFile file('car.p12')
+            storeType 'pkcs12'
+            storePassword 'carlauncher'
+            keyAlias 'car'
+            keyPassword 'carlauncher'
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8

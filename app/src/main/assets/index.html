@@ -66,6 +66,29 @@ aside,.box,#dial{min-width:0}
 input{-webkit-user-select:text;user-select:text}
 #ytmsg{display:none;text-align:center;padding:4vh;font-size:4vh}
 body.yt header,body.yt #player,body.yt #list{display:none}body.yt #ytmsg{display:block}
+/* مقاسات تتبع حجم الشاشة */
+:root{--u:1vh}
+main{grid-gap:calc(var(--u)*2);padding:calc(var(--u)*2)}
+header{display:flex;justify-content:center;align-items:baseline;flex:none}
+#clock,body.tuned #clock{font-size:calc(var(--u)*7.5)}
+#date{font-size:calc(var(--u)*2.8);border:0;margin-right:calc(var(--u)*2)}
+.box{margin-top:calc(var(--u)*1);padding:calc(var(--u)*.8);border-radius:calc(var(--u)*3)}
+#player,#tabs{flex:none}
+#freq{font-size:calc(var(--u)*4.2)}#rds{font-size:calc(var(--u)*2.6)}
+#scale{height:calc(var(--u)*5)}#nums{font-size:calc(var(--u)*1.9);padding-top:calc(var(--u)*2.6)}
+#now{font-size:calc(var(--u)*3.4);padding:0}
+button,.box button{font-size:calc(var(--u)*3.2);padding:calc(var(--u)*1.5) 4px;margin:3px;min-width:0}
+#tabs{flex-wrap:wrap}#tabs button{flex:1 1 30%}
+#list{flex:1 1 0;min-height:calc(var(--u)*12)}
+#find button,#q{font-size:calc(var(--u)*3)}
+#tools{overflow:visible;bottom:calc(var(--u)*1.5);right:6px;left:6px}
+#tools button{flex:1 1 0;font-size:calc(var(--u)*2.5);padding:calc(var(--u)*1.6) 2px}
+#speed,#where{bottom:calc(var(--u)*11)}#speed{font-size:calc(var(--u)*5)}#where{font-size:calc(var(--u)*2.8)}
+#turn{top:calc(var(--u)*11);font-size:calc(var(--u)*3.8)}
+.leaflet-bottom{bottom:calc(var(--u)*9)}
+#orb{left:2vh;top:2vh;width:5vh;height:5vh}
+#list .row button.star{flex:none;width:18%;text-align:center;padding-right:4px}#list .row button{flex:1}#list button.star.on{color:#17130a}
+#speed.fast{background:#c4161c;color:#fff;border-color:#fff}
 </style></head><body>
 <div id="stars"></div><div id="orb" onclick="force=!night();sky()"></div><div id="road"></div>
 <div id="setup"><h2>اختر سيارتك</h2><div class="row" id="types"></div><div class="row" id="colors"></div><input id="model" placeholder="الشركة والموديل (اختياري)">
@@ -76,7 +99,7 @@ body.yt header,body.yt #player,body.yt #list{display:none}body.yt #ytmsg{display
 <input type="file" id="file" accept="image/*" style="display:none" onchange="carPic(this.files[0])">
 <div class="over" id="where">بانتظار تحديد الموقع</div>
 <div class="over" id="speed"><span id="kmh">0</span><small>كم/س</small></div>
-<div id="tools"><button onclick="center()">موقعي</button><button onclick="go()">ملاحة</button><button onclick="home()">البيت</button><button onclick="saveHome()">حفظ البيت</button><button onclick="setup()">سيارتي</button><button onclick="full()">تكبير</button></div></div><aside>
+<div id="tools"><button onclick="center()">موقعي</button><button onclick="go()">ملاحة</button><button onclick="home()">البيت</button><button onclick="saveHome()">حفظ البيت</button><button onclick="setup()">سيارتي</button><button id="lim" onclick="nextLimit()">تنبيه: متوقف</button><button onclick="full()">تكبير</button></div></div><aside>
 <header><div id="clock"></div><div id="date"></div></header>
 <div class="box" id="player"><div id="dial"><div id="freq">-- FM</div><div id="rds">RDS</div><div id="scale"><div id="nums"><span>88</span><span>92</span><span>96</span><span>100</span><span>104</span><span>108</span></div><div id="needle"></div></div></div><div id="now">اختر راديو أو أغنية</div>
 <div class="row"><button onclick="ctrl(-1)">السابق</button><button id="pp" onclick="ctrl(0)">تشغيل</button><button onclick="ctrl(1)">التالي</button></div></div>
@@ -118,8 +141,12 @@ function step(d){play(at+d)}
 function state(p){$('pp').textContent=p?'إيقاف':'تشغيل'}
 function failed(c){$('now').textContent='تعذر التشغيل، جرّب غيرها '+(c||'');state(false)}
 function show(items,pick,empty){var l=$('list');l.textContent=items.length?'':empty;
-items.forEach(function(x,i){var b=document.createElement('button');var f=cur=='radio'&&freq(x.n);b.textContent=f?x.n+' • '+f.toFixed(1):x.n;b.onclick=function(){pick(i,x)};l.appendChild(b)})}
-function stations(list){show(list,function(i){queue=list;play(i)},'لا توجد محطات')}
+items.forEach(function(x,i){var b=document.createElement('button');var f=cur=='radio'&&freq(x.n);b.textContent=f?x.n+' • '+f.toFixed(1):x.n;b.onclick=function(){pick(i,x)};l.appendChild(cur=='radio'?star(x,b):b)})}
+function isFav(x){return(load('fav')||[]).indexOf(x.u)>=0?1:0}
+function star(x,b){var r=document.createElement('div'),s=document.createElement('button');r.className='row';s.className=isFav(x)?'star on':'star';s.textContent=isFav(x)?'★':'☆';
+s.onclick=function(){var f=load('fav')||[],i=f.indexOf(x.u);if(i<0)f.push(x.u);else f.splice(i,1);save('fav',f);stations(load('radio')||BASE)};r.appendChild(b);r.appendChild(s);return r}
+function byFreq(l){return l.slice().sort(function(a,b){return isFav(b)-isFav(a)||(freq(a.n)||999)-(freq(b.n)||999)||a.n.localeCompare(b.n)})}
+function stations(list){list=byFreq(list);show(list,function(i){queue=list;play(i)},'لا توجد محطات')}
 function radio(){cur='radio';stations(load('radio')||BASE);
 var x=new XMLHttpRequest();x.open('GET','https://de1.api.radio-browser.info/json/stations/bycountrycodeexact/JO?hidebroken=true&order=clickcount&reverse=true');
 x.onload=function(){try{var l=JSON.parse(x.responseText).map(function(r){return{n:r.name,u:r.url_resolved}}).concat(BASE);save('radio',l);if(cur=='radio')stations(l)}catch(e){}};x.send()}
@@ -203,7 +230,7 @@ pois=L.layerGroup().addTo(map);
 map.on('contextmenu',function(e){show_place([e.latlng.lat,e.latlng.lng]);say('اضغط ملاحة للذهاب إلى هذه النقطة')});
 map.on('dragstart',function(){follow=false;touched=Date.now()});
 window.pos=function(a,b,sp,hd){var c={latitude:a,longitude:b,speed:sp,heading:hd};here=[c.latitude,c.longitude];
-$('kmh').textContent=Math.round((c.speed||0)*3.6);
+$('kmh').textContent=Math.round((c.speed||0)*3.6);speedCheck((c.speed||0)*3.6);
 if(!me){me=L.marker(here,{zIndexOffset:1000,icon:carIcon()}).addTo(map);map.setView(here,16);tag()}
 me.setLatLng(here);
 if(document.body.classList.contains('yt'))Car.youtubeMoving(c.speed>3);
@@ -212,7 +239,15 @@ if(!follow&&c.speed>2&&Date.now()-touched>10000){follow=true;map.setView(here,16
 places();guide();if(follow){map.panTo(here);if(!dest)street()}};Car.locate();
 }else say('الخريطة تحتاج إنترنت');
 $('model').value=my.m||'';
+function fit(){document.documentElement.style.setProperty('--u',Math.min(innerHeight/100,innerWidth/200)+'px')}
+window.addEventListener('resize',function(){fit();closeYt()});fit();
+var LIMITS=[0,60,80,100,120],limit=load('limit')||0,warned=0;
+function showLimit(){$('lim').textContent='تنبيه: '+(limit||'متوقف')}
+function nextLimit(){limit=LIMITS[(LIMITS.indexOf(limit)+1)%LIMITS.length];save('limit',limit);showLimit();speedCheck(+$('kmh').textContent)}
+function speedCheck(v){var fast=limit>0&&v>limit;$('speed').className=fast?'over fast':'over';
+if(fast&&Date.now()-warned>30000){warned=Date.now();Car.speak('انتبه، تجاوزت السرعة المحددة')}}
+showLimit();
 // أول تشغيل: اختيار السيارة، وبعدها استئناف آخر محطة
 if(!load('mycar'))setup();
-else{var last=load('last');if(last){queue=load('radio')||BASE;var n=queue.map(function(r){return r.u}).indexOf(last.u);if(n<0){queue=[last];n=0}play(n)}}
+else{var last=load('last');if(last){queue=byFreq(load('radio')||BASE);var n=queue.map(function(r){return r.u}).indexOf(last.u);if(n<0){queue=[last];n=0}play(n)}}
 </script></body></html>

@@ -139,6 +139,7 @@ public class MainActivity extends Activity {
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
+        s.setTextZoom(100);
         s.setGeolocationEnabled(true);
         s.setDomStorageEnabled(true);
         tts = new android.speech.tts.TextToSpeech(this, st -> { if (st == 0) tts.setLanguage(new java.util.Locale("ar")); });
