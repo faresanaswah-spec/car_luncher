@@ -56,6 +56,9 @@ body.tuned #clock{font-size:8vh}
 #setup{display:none;position:fixed;top:0;left:0;right:0;bottom:0;z-index:2000;background:var(--card);overflow:auto;padding:3vh;text-align:center}
 #setup button{flex:none;min-width:18vw}#setup .row{justify-content:center;flex-wrap:wrap;margin:1vh 0}
 #setup svg{width:14vh;height:14vh;display:block;margin:auto}#setup button.sel{outline:4px solid var(--gold)}
+body.yt main{grid-template-columns:minmax(0,1fr) minmax(0,1.7fr)}body.yt #tools,body.yt #find{display:none}
+#cam{display:none;top:calc(var(--u)*20);left:12px;right:12px;text-align:center;background:#c4161c;color:#fff;font-size:calc(var(--u)*4)}
+select#model{background:var(--btn);color:var(--ink)}
 #model{font:inherit;font-size:3.4vh;padding:1.5vh;border-radius:14px;border:1px solid var(--gold);text-align:center;width:60%}
 #colors button{min-width:12vh;height:10vh}
 main{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
@@ -91,12 +94,13 @@ button,.box button{font-size:calc(var(--u)*3.2);padding:calc(var(--u)*1.5) 4px;m
 #speed.fast{background:#c4161c;color:#fff;border-color:#fff}
 </style></head><body>
 <div id="stars"></div><div id="orb" onclick="force=!night();sky()"></div><div id="road"></div>
-<div id="setup"><h2>اختر سيارتك</h2><div class="row" id="types"></div><div class="row" id="colors"></div><input id="model" placeholder="الشركة والموديل (اختياري)">
+<div id="setup"><h2>اختر سيارتك</h2><div class="row" id="types"></div><div class="row" id="colors"></div><select id="model" onchange="chooseModel()"></select>
 <div class="row"><button onclick="$('file').click()">صورتي الخاصة</button><button onclick="Car.setHome()">تثبيته لانشر أساسي</button><button id="pp2" class="on" onclick="done()">حفظ وابدأ</button></div></div>
 <main><div id="wrap"><div id="map"></div>
 <div class="over" id="find"><input id="q" placeholder="ابحث عن شارع أو منطقة في الأردن" onkeydown="if(event.keyCode==13)find()"><button onclick="find()">بحث</button></div>
 <div class="over" id="turn"><span id="step"></span><button onclick="stop()">إنهاء</button></div>
 <input type="file" id="file" accept="image/*" style="display:none" onchange="carPic(this.files[0])">
+<div class="over" id="cam"></div>
 <div class="over" id="where">بانتظار تحديد الموقع</div>
 <div class="over" id="speed"><span id="kmh">0</span><small>كم/س</small></div>
 <div id="tools"><button onclick="center()">موقعي</button><button onclick="go()">ملاحة</button><button onclick="home()">البيت</button><button onclick="saveHome()">حفظ البيت</button><button onclick="setup()">سيارتي</button><button id="lim" onclick="nextLimit()">تنبيه: متوقف</button><button onclick="full()">تكبير</button></div></div><aside>
@@ -114,17 +118,17 @@ var FEEDS=[{n:'أخبار الأردن (Google)',u:'https://news.google.com/rss?
 var cur='radio',feed='';
 function load(k){try{return JSON.parse(localStorage[k])}catch(e){return null}}
 function save(k,v){try{localStorage[k]=JSON.stringify(v)}catch(e){}}
-if(!window.Car){var demo=new Audio();window.Car={play:function(u){demo.src=u;demo.play().then(function(){state(true)},function(){failed()})},toggle:function(){if(demo.paused)demo.play();else demo.pause();state(!demo.paused)},songs:function(){return '[]'},apps:function(){return '[]'},open:function(){},youtube:function(){$('ytmsg').textContent='يوتيوب يعمل داخل التطبيق المثبت'},youtubeClose:function(){},youtubeMoving:function(){},bluetooth:function(){},key:function(){},btSettings:function(){},setHome:function(){},nav:function(){},rss:function(){setTimeout(function(){$('list').textContent='الأخبار تعمل داخل التطبيق المثبت فقط'})},gps:function(){say('الموقع يعمل داخل التطبيق المثبت')},locate:function(){navigator.geolocation.watchPosition(function(p){var c=p.coords;pos(c.latitude,c.longitude,c.speed||0,c.heading)},function(){say('المعاينة لا تحدد الموقع، ثبّت التطبيق')},{enableHighAccuracy:true})},speak:function(t){if(window.speechSynthesis){var u=new SpeechSynthesisUtterance(t);u.lang='ar';speechSynthesis.speak(u)}}}}
+if(!window.Car){var demo=new Audio();window.Car={play:function(u){demo.src=u;demo.play().then(function(){state(true)},function(){failed()})},toggle:function(){if(demo.paused)demo.play();else demo.pause();state(!demo.paused)},songs:function(){return '[]'},apps:function(){return '[]'},open:function(){},muted:function(){return demo.muted},mute:function(){demo.muted=!demo.muted;return demo.muted},youtube:function(){$('ytmsg').textContent='يوتيوب يعمل داخل التطبيق المثبت'},youtubeClose:function(){},youtubeMoving:function(){},bluetooth:function(){},key:function(){},btSettings:function(){},setHome:function(){},nav:function(){},rss:function(){setTimeout(function(){$('list').textContent='الأخبار تعمل داخل التطبيق المثبت فقط'})},gps:function(){say('الموقع يعمل داخل التطبيق المثبت')},locate:function(){navigator.geolocation.watchPosition(function(p){var c=p.coords;pos(c.latitude,c.longitude,c.speed||0,c.heading)},function(){say('المعاينة لا تحدد الموقع، ثبّت التطبيق')},{enableHighAccuracy:true})},speak:function(t){if(window.speechSynthesis){var u=new SpeechSynthesisUtterance(t);u.lang='ar';speechSynthesis.speak(u)}}}}
 var queue=[],at=0,force=null;
 function $(i){return document.getElementById(i)}
 function night(){if(force!==null)return force;var h=new Date().getHours();return h<6||h>=18}
-function closeYt(){if(document.body.classList.contains('yt')){document.body.classList.remove('yt');Car.youtubeClose()}}
-function youtube(){cur='yt';btMode=false;Car.bluetooth();state(false);document.body.classList.add('yt');
+function closeYt(){if(document.body.classList.contains('yt')){document.body.classList.remove('yt');if(map)map.invalidateSize();Car.youtubeClose()}}
+function youtube(){cur='yt';btMode=false;Car.bluetooth();state(false);document.body.classList.add('yt');if(map){map.invalidateSize();if(here)map.setView(here)}
 var a=document.querySelector('aside').getBoundingClientRect(),t=$('tabs').getBoundingClientRect();
 Car.youtube(a.left/innerWidth,(t.bottom+4)/innerHeight,a.width/innerWidth,(a.bottom-t.bottom-4)/innerHeight)}
-function tab(b){closeYt();[].forEach.call($('tabs').children,function(x){x.className=x===b?'on':''})}
+function tab(b){closeYt();save('tab',b.textContent);[].forEach.call($('tabs').children,function(x){x.className=x===b?'on':''})}
 function sky(){document.body.classList.toggle('night',night())}
-function tick(){var d=new Date();$('clock').textContent=('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);$('date').textContent=d.toLocaleDateString('ar-JO',{weekday:'long',day:'numeric',month:'long'});sky()}
+function tick(){var d=new Date();var h=d.getHours(),h12=false;try{h12=localStorage.h12==='1'}catch(e){}$('clock').textContent=(h12?(h%12||12):('0'+h).slice(-2))+':'+('0'+d.getMinutes()).slice(-2)+(h12?(h<12?' ص':' م'):'');$('date').textContent=d.toLocaleDateString('ar-JO',{weekday:'long',day:'numeric',month:'long'});sky()}
 tick();setInterval(tick,10000);
 // ترددات عمّان
 var FREQ=[[/قر[آا]ن|quran/i,93.1],[/روتانا طرب|tarab/i,107.5],[/روتانا|rotana/i,99.9],[/حياة|hayat/i,104.7],[/هلا|hala/i,102.1],[/أمن|امن|amen|amn fm/i,89.5],[/جيش|jaish|jaysh/i,107.9],[/يقين|yaqeen/i,103.7],[/play ?99/i,99.5],[/beat/i,102.5],[/عين|ain fm/i,98.3],[/حسنى|husna/i,93.4],[/وتر|watar/i,88.3],[/jbc/i,88.7],[/مزاج|mazaj/i,95.3],[/راديو فن|fann/i,97.7],[/radio jordan/i,96.3],[/الأردنية|الاردنية/,90.0]];
@@ -135,10 +139,11 @@ $('freq').textContent=f?f.toFixed(1)+' FM':'بث إنترنت';$('needle').style
 var btMode=false;
 function bt(){cur='bt';btMode=true;Car.bluetooth();dial({n:'',u:'content:'});state(false);$('now').textContent='صوت الهاتف عبر البلوتوث';
 show([{n:'تشغيل / إيقاف',k:85},{n:'الأغنية التالية',k:87},{n:'الأغنية السابقة',k:88},{n:'إعدادات البلوتوث'}],function(i,x){if(x.k)Car.key(x.k);else Car.btSettings()})}
-function ctrl(d){if(btMode)Car.key(d<0?88:d>0?87:85);else if(d)step(d);else Car.toggle()}
+function ctrl(d){if(!d)return label(Car.mute());if(btMode)Car.key(d<0?88:d>0?87:85);else if(d)step(d);else Car.toggle()}
 function play(i){closeYt();btMode=false;if(!queue.length)return;at=(i+queue.length)%queue.length;$('now').textContent=queue[at].n;dial(queue[at]);if(queue[at].u.indexOf('content:')!==0)save('last',queue[at]);state(false);Car.play(queue[at].u)}
 function step(d){play(at+d)}
-function state(p){$('pp').textContent=p?'إيقاف':'تشغيل'}
+function state(p){}
+function label(m){$('pp').textContent=m?'تشغيل الصوت':'كتم الصوت'}
 function failed(c){$('now').textContent='تعذر التشغيل، جرّب غيرها '+(c||'');state(false)}
 function show(items,pick,empty){var l=$('list');l.textContent=items.length?'':empty;
 items.forEach(function(x,i){var b=document.createElement('button');var f=cur=='radio'&&freq(x.n);b.textContent=f?x.n+' • '+f.toFixed(1):x.n;b.onclick=function(){pick(i,x)};l.appendChild(cur=='radio'?star(x,b):b)})}
@@ -150,10 +155,10 @@ function stations(list){list=byFreq(list);show(list,function(i){queue=list;play(
 function radio(){cur='radio';stations(load('radio')||BASE);
 var x=new XMLHttpRequest();x.open('GET','https://de1.api.radio-browser.info/json/stations/bycountrycodeexact/JO?hidebroken=true&order=clickcount&reverse=true');
 x.onload=function(){try{var l=JSON.parse(x.responseText).map(function(r){return{n:r.name,u:r.url_resolved}}).concat(BASE);save('radio',l);if(cur=='radio')stations(l)}catch(e){}};x.send()}
-function feeds(){cur='feeds';var mine=load('feeds')||[],all=FEEDS.concat(mine,[{n:'+ إضافة خلاصة RSS'}]);
-show(all,function(i,f){if(f.u)return read(f.u);var u=prompt('رابط RSS');if(u){mine.push({n:u,u:u});save('feeds',mine);feeds()}})}
-function read(u){cur='news';feed=u;$('list').textContent='جاري التحميل';Car.rss(u)}
-function news(l){if(cur!='news')return;if(l&&l.length)save(feed,l);else l=load(feed)||[];show(l,function(){},'تعذر تحميل الأخبار')}
+function feeds(menu){var last=load('lastfeed');if(!menu&&last)return read(last);cur='feeds';var mine=load('feeds')||[],all=FEEDS.concat(mine,[{n:'+ إضافة خلاصة RSS'}]);
+show(all,function(i,f){if(f.u)return read(f.u);var u=prompt('رابط RSS');if(u){mine.push({n:u,u:u});save('feeds',mine);feeds(true)}})}
+function read(u){save('lastfeed',u);cur='news';feed=u;$('list').textContent='جاري التحميل';Car.rss(u)}
+function news(l){if(cur!='news')return;if(l&&l.length)save(feed,l);else l=load(feed)||[];show([{n:'⇄ تغيير مصدر الأخبار'}].concat(l.length?l:[{n:'تعذر تحميل الأخبار'}]),function(i){if(!i)feeds(true)})}
 function music(){cur='music';var s=JSON.parse(Car.songs());show(s,function(i){queue=s;play(i)},'لا توجد أغاني أو لم تُمنح الصلاحية')}
 function apps(){cur='apps';show(JSON.parse(Car.apps()),function(i,x){Car.open(x.p)},'لا توجد تطبيقات')}
 radio();
@@ -232,7 +237,7 @@ map.on('dragstart',function(){follow=false;touched=Date.now()});
 window.pos=function(a,b,sp,hd){var c={latitude:a,longitude:b,speed:sp,heading:hd};here=[c.latitude,c.longitude];
 $('kmh').textContent=Math.round((c.speed||0)*3.6);speedCheck((c.speed||0)*3.6);
 if(!me){me=L.marker(here,{zIndexOffset:1000,icon:carIcon()}).addTo(map);map.setView(here,16);tag()}
-me.setLatLng(here);
+me.setLatLng(here);camCheck(c.heading);
 if(document.body.classList.contains('yt'))Car.youtubeMoving(c.speed>3);
 if(c.heading>=0&&c.speed>1&&me.getElement()&&me.getElement().firstChild.tagName!='IMG')me.getElement().firstChild.style.transform='rotate('+c.heading+'deg)';
 if(!follow&&c.speed>2&&Date.now()-touched>10000){follow=true;map.setView(here,16)}
@@ -247,6 +252,23 @@ function nextLimit(){limit=LIMITS[(LIMITS.indexOf(limit)+1)%LIMITS.length];save(
 function speedCheck(v){var fast=limit>0&&v>limit;$('speed').className=fast?'over fast':'over';
 if(fast&&Date.now()-warned>30000){warned=Date.now();Car.speak('انتبه، تجاوزت السرعة المحددة')}}
 showLimit();
+var MODELS='Toyota Prius:1,Toyota Camry:0,Toyota Corolla:0,Toyota RAV4:2,Toyota Hilux:3,Hyundai Elantra:0,Hyundai Sonata:0,Hyundai Ioniq:1,Hyundai Tucson:2,Kia Cerato:0,Kia Picanto:1,Kia Niro:2,Kia Sportage:2,Ford Fusion:0,Ford Escape:2,Ford F-150:3,Nissan Sunny:0,Nissan Leaf:1,Mitsubishi L200:3,Volkswagen Golf:1,Volkswagen ID.4:2,Chevrolet Bolt:1,Tesla Model 3:0,Tesla Model Y:2'.split(',').map(function(x){return x.split(':')});
+$('model').appendChild(new Option('اختر الشركة والموديل',''));MODELS.forEach(function(m){$('model').appendChild(new Option(m[0],m[0]))});
+function chooseModel(){var v=$('model').value;MODELS.forEach(function(m){if(m[0]===v){my.m=v;pickCar(+m[1],my.c);my.m=v}})}
+function hold(el,fn){var t;function off(){clearTimeout(t)}el.addEventListener('touchstart',function(){t=setTimeout(fn,700)});['touchend','touchmove','touchcancel','mouseup'].forEach(function(n){el.addEventListener(n,off)});el.addEventListener('mousedown',function(){t=setTimeout(fn,700)})}
+hold($('clock'),function(){try{localStorage.h12=localStorage.h12==='1'?'0':'1'}catch(e){}tick()});
+// الرادارات: من OpenStreetMap أسبوعياً، وما يضيفه السائق
+var cams=load('cams')||{t:0,l:[]},myCams=load('mycams')||[],warnedCams={};
+function getCams(){if(Date.now()-cams.t<6048e5)return;var x=new XMLHttpRequest();x.open('GET','https://overpass-api.de/api/interpreter?data='+encodeURIComponent('[out:json][timeout:25];node["highway"="speed_camera"](29.1,34.9,33.4,39.3);out;'));
+x.onload=function(){try{cams={t:Date.now(),l:JSON.parse(x.responseText).elements.map(function(e){return[e.lat,e.lon]})};save('cams',cams)}catch(e){}};x.send()}
+function camCheck(hd){cams.l.concat(myCams).forEach(function(p){var k=p.join(),d=map.distance(here,p);if(d>500){delete warnedCams[k];return}
+if(d>300||warnedCams[k])return;
+if(hd>=0){var b=Math.atan2((p[1]-here[1])*Math.cos(here[0]*Math.PI/180),p[0]-here[0])*180/Math.PI,diff=Math.abs((b-hd+540)%360-180);if(diff>60)return}
+warnedCams[k]=1;var t='انتبه، رادار بعد '+Math.round(d/10)*10+' متر';$('cam').textContent=t;$('cam').style.display='block';Car.speak(t);setTimeout(function(){$('cam').style.display='none'},8000)})}
+hold($('speed'),function(){if(!here)return say('لم يتحدد موقعك بعد');myCams.push(here);save('mycams',myCams);warnedCams[here.join()]=1;say('تمت إضافة رادار في هذا الموقع')});
+getCams();window.addEventListener('online',getCams);
+label(Car.muted());
+if(load('tab')==='الأخبار')[].forEach.call($('tabs').children,function(b){if(b.textContent==='الأخبار')b.click()});
 // أول تشغيل: اختيار السيارة، وبعدها استئناف آخر محطة
 if(!load('mycar'))setup();
 else{var last=load('last');if(last){queue=byFreq(load('radio')||BASE);var n=queue.map(function(r){return r.u}).indexOf(last.u);if(n<0){queue=[last];n=0}play(n)}}

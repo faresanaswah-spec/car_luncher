@@ -322,6 +322,16 @@ public class MainActivity extends Activity {
                 yt.setVisibility(moving ? android.view.View.INVISIBLE : android.view.View.VISIBLE);
             });
         }
+        @JavascriptInterface public boolean muted() {
+            return ((android.media.AudioManager) getSystemService(AUDIO_SERVICE)).isStreamMute(3);
+        }
+        @JavascriptInterface public boolean mute() {
+            android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            boolean on = !am.isStreamMute(3);
+            am.adjustStreamVolume(3, on ? -100 : 100, 0);
+            if (!on) runOnUiThread(() -> { if (player != null && !player.isPlaying()) { player.prepare(); player.play(); } });
+            return on;
+        }
         @JavascriptInterface public void open(String pkg) {
             Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
             if (i != null) startActivity(i);
