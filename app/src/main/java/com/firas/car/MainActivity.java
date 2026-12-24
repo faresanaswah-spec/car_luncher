@@ -28,6 +28,7 @@ import java.util.Scanner;
 public class MainActivity extends Activity {
     private WebView web;
     private ExoPlayer player;
+    private String backupText;
     private WebView yt;
     private android.view.View video;
     private WebChromeClient.CustomViewCallback videoDone;
@@ -128,6 +129,27 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> pick;
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
+        if (result == RESULT_OK && data != null && data.getData() != null) {
+            final Uri u = data.getData();
+            if (code == 3) new Thread(() -> {
+                String msg = "تعذر استيراد الملف، لازم يكون MBTiles";
+                File tmp = new File(getExternalFilesDir(null), "import.tmp");
+                try (InputStream in = getContentResolver().openInputStream(u); OutputStream out = new FileOutputStream(tmp)) {
+                    copy(in, out);
+                    try (SQLiteDatabase db = SQLiteDatabase.openDatabase(tmp.getPath(), null, SQLiteDatabase.OPEN_READONLY);
+                         Cursor c = db.rawQuery("select tile_data from tiles limit 1", null)) {
+                        if (c.moveToFirst() && tmp.renameTo(new File(getExternalFilesDir(null), "jordan.mbtiles"))) msg = "تم استيراد الخريطة، أعد فتح التطبيق";
+                    }
+                } catch (Exception ignored) { }
+                tmp.delete();
+                final String m = JSONObject.quote(msg);
+                runOnUiThread(() -> js("say(" + m + ")"));
+            }).start();
+            if (code == 4 && backupText != null) {
+                try (OutputStream out = getContentResolver().openOutputStream(u)) { out.write(backupText.getBytes("UTF-8")); js("say('تم حفظ النسخة الاحتياطية')"); }
+                catch (Exception e) { js("say('تعذر الحفظ')"); }
+            }
+        }
         if (code == 2 && pick != null) { pick.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data)); pick = null; }
     }
 
@@ -332,6 +354,14 @@ public class MainActivity extends Activity {
             if (!on) runOnUiThread(() -> { if (player != null && !player.isPlaying()) { player.prepare(); player.play(); } });
             return on;
         }
+        @JavascriptInterface public void importMap() {
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 3);
+        }
+        @JavascriptInterface public void backup(String text) {
+            backupText = text;
+            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, "car-launcher-backup.json"), 4);
+        }
+        @JavascriptInterface public void duck(final boolean low) { runOnUiThread(() -> { if (player != null) player.setVolume(low ? 0.15f : 1f); }); }
         @JavascriptInterface public void open(String pkg) {
             Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
             if (i != null) startActivity(i);

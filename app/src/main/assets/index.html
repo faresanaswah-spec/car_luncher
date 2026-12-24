@@ -92,10 +92,16 @@ button,.box button{font-size:calc(var(--u)*3.2);padding:calc(var(--u)*1.5) 4px;m
 #orb{left:2vh;top:2vh;width:5vh;height:5vh}
 #list .row button.star{flex:none;width:18%;text-align:center;padding-right:4px}#list .row button{flex:1}#list button.star.on{color:#17130a}
 #speed.fast{background:#c4161c;color:#fff;border-color:#fff}
+#more{display:none;position:fixed;top:0;left:0;right:0;bottom:0;z-index:1900;background:var(--card);padding:3vh;overflow:auto}
+#more div{display:flex;flex-wrap:wrap}#more button{flex:1 1 30%;font-size:calc(var(--u)*4.5);padding:calc(var(--u)*4) 4px}
+#info{font-size:calc(var(--u)*2.6);text-align:center;color:var(--gold);white-space:nowrap;overflow:hidden}
+body.moving #find,body.moving #list{display:none}
+body.moving #player button{font-size:calc(var(--u)*4.6);padding:calc(var(--u)*3.5) 4px}
 </style></head><body>
 <div id="stars"></div><div id="orb" onclick="force=!night();sky()"></div><div id="road"></div>
 <div id="setup"><h2>اختر سيارتك</h2><div class="row" id="types"></div><div class="row" id="colors"></div><select id="model" onchange="chooseModel()"></select>
 <div class="row"><button onclick="$('file').click()">صورتي الخاصة</button><button onclick="Car.setHome()">تثبيته لانشر أساسي</button><button id="pp2" class="on" onclick="done()">حفظ وابدأ</button></div></div>
+<div id="more"><div id="acts"></div></div><input type="file" id="restore" style="display:none" onchange="restore(this.files[0])">
 <main><div id="wrap"><div id="map"></div>
 <div class="over" id="find"><input id="q" placeholder="ابحث عن شارع أو منطقة في الأردن" onkeydown="if(event.keyCode==13)find()"><button onclick="find()">بحث</button></div>
 <div class="over" id="turn"><span id="step"></span><button onclick="stop()">إنهاء</button></div>
@@ -103,8 +109,8 @@ button,.box button{font-size:calc(var(--u)*3.2);padding:calc(var(--u)*1.5) 4px;m
 <div class="over" id="cam"></div>
 <div class="over" id="where">بانتظار تحديد الموقع</div>
 <div class="over" id="speed"><span id="kmh">0</span><small>كم/س</small></div>
-<div id="tools"><button onclick="center()">موقعي</button><button onclick="go()">ملاحة</button><button onclick="home()">البيت</button><button onclick="saveHome()">حفظ البيت</button><button onclick="setup()">سيارتي</button><button id="lim" onclick="nextLimit()">تنبيه: متوقف</button><button onclick="full()">تكبير</button></div></div><aside>
-<header><div id="clock"></div><div id="date"></div></header>
+<div id="tools"><button onclick="center()">موقعي</button><button onclick="go()">ملاحة</button><button onclick="home()">البيت</button><button onclick="saveHome()">حفظ البيت</button><button onclick="setup()">سيارتي</button><button id="lim" onclick="nextLimit()">تنبيه: متوقف</button><button onclick="more(true)">المزيد</button><button onclick="full()">تكبير</button></div></div><aside>
+<header><div id="clock"></div><div id="date"></div></header><div id="info"></div>
 <div class="box" id="player"><div id="dial"><div id="freq">-- FM</div><div id="rds">RDS</div><div id="scale"><div id="nums"><span>88</span><span>92</span><span>96</span><span>100</span><span>104</span><span>108</span></div><div id="needle"></div></div></div><div id="now">اختر راديو أو أغنية</div>
 <div class="row"><button onclick="ctrl(-1)">السابق</button><button id="pp" onclick="ctrl(0)">تشغيل</button><button onclick="ctrl(1)">التالي</button></div></div>
 <div class="box row" id="tabs"><button class="on" onclick="tab(this);radio()">الراديو</button><button onclick="tab(this);music()">الموسيقى</button><button onclick="tab(this);bt()">بلوتوث</button><button onclick="tab(this);youtube()">يوتيوب</button><button onclick="tab(this);feeds()">الأخبار</button><button onclick="tab(this);apps()">التطبيقات</button></div>
@@ -118,7 +124,7 @@ var FEEDS=[{n:'أخبار الأردن (Google)',u:'https://news.google.com/rss?
 var cur='radio',feed='';
 function load(k){try{return JSON.parse(localStorage[k])}catch(e){return null}}
 function save(k,v){try{localStorage[k]=JSON.stringify(v)}catch(e){}}
-if(!window.Car){var demo=new Audio();window.Car={play:function(u){demo.src=u;demo.play().then(function(){state(true)},function(){failed()})},toggle:function(){if(demo.paused)demo.play();else demo.pause();state(!demo.paused)},songs:function(){return '[]'},apps:function(){return '[]'},open:function(){},muted:function(){return demo.muted},mute:function(){demo.muted=!demo.muted;return demo.muted},youtube:function(){$('ytmsg').textContent='يوتيوب يعمل داخل التطبيق المثبت'},youtubeClose:function(){},youtubeMoving:function(){},bluetooth:function(){},key:function(){},btSettings:function(){},setHome:function(){},nav:function(){},rss:function(){setTimeout(function(){$('list').textContent='الأخبار تعمل داخل التطبيق المثبت فقط'})},gps:function(){say('الموقع يعمل داخل التطبيق المثبت')},locate:function(){navigator.geolocation.watchPosition(function(p){var c=p.coords;pos(c.latitude,c.longitude,c.speed||0,c.heading)},function(){say('المعاينة لا تحدد الموقع، ثبّت التطبيق')},{enableHighAccuracy:true})},speak:function(t){if(window.speechSynthesis){var u=new SpeechSynthesisUtterance(t);u.lang='ar';speechSynthesis.speak(u)}}}}
+if(!window.Car){var demo=new Audio();window.Car={play:function(u){demo.src=u;demo.play().then(function(){state(true)},function(){failed()})},toggle:function(){if(demo.paused)demo.play();else demo.pause();state(!demo.paused)},songs:function(){return '[]'},apps:function(){return '[]'},open:function(){},duck:function(){},importMap:function(){say('الاستيراد داخل التطبيق فقط')},backup:function(){say('النسخ داخل التطبيق فقط')},muted:function(){return demo.muted},mute:function(){demo.muted=!demo.muted;return demo.muted},youtube:function(){$('ytmsg').textContent='يوتيوب يعمل داخل التطبيق المثبت'},youtubeClose:function(){},youtubeMoving:function(){},bluetooth:function(){},key:function(){},btSettings:function(){},setHome:function(){},nav:function(){},rss:function(){setTimeout(function(){$('list').textContent='الأخبار تعمل داخل التطبيق المثبت فقط'})},gps:function(){say('الموقع يعمل داخل التطبيق المثبت')},locate:function(){navigator.geolocation.watchPosition(function(p){var c=p.coords;pos(c.latitude,c.longitude,c.speed||0,c.heading)},function(){say('المعاينة لا تحدد الموقع، ثبّت التطبيق')},{enableHighAccuracy:true})},speak:function(t){if(window.speechSynthesis){var u=new SpeechSynthesisUtterance(t);u.lang='ar';speechSynthesis.speak(u)}}}}
 var queue=[],at=0,force=null;
 function $(i){return document.getElementById(i)}
 function night(){if(force!==null)return force;var h=new Date().getHours();return h<6||h>=18}
@@ -237,7 +243,7 @@ map.on('dragstart',function(){follow=false;touched=Date.now()});
 window.pos=function(a,b,sp,hd){var c={latitude:a,longitude:b,speed:sp,heading:hd};here=[c.latitude,c.longitude];
 $('kmh').textContent=Math.round((c.speed||0)*3.6);speedCheck((c.speed||0)*3.6);
 if(!me){me=L.marker(here,{zIndexOffset:1000,icon:carIcon()}).addTo(map);map.setView(here,16);tag()}
-me.setLatLng(here);camCheck(c.heading);
+me.setLatLng(here);camCheck(c.heading);onMove(c);
 if(document.body.classList.contains('yt'))Car.youtubeMoving(c.speed>3);
 if(c.heading>=0&&c.speed>1&&me.getElement()&&me.getElement().firstChild.tagName!='IMG')me.getElement().firstChild.style.transform='rotate('+c.heading+'deg)';
 if(!follow&&c.speed>2&&Date.now()-touched>10000){follow=true;map.setView(here,16)}
@@ -269,6 +275,50 @@ hold($('speed'),function(){if(!here)return say('لم يتحدد موقعك بع�
 getCams();window.addEventListener('online',getCams);
 label(Car.muted());
 if(load('tab')==='الأخبار')[].forEach.call($('tabs').children,function(b){if(b.textContent==='الأخبار')b.click()});
+function more(on){$('more').style.display=on?'block':'none'}
+var trip=load('trip')||{d:0,t:0,max:0,at:0},odo=load('odo')||0,prev=null,saved=0,wx='',pray='',weatherAt=0;
+function onMove(c){var now=Date.now(),v=(c.speed||0)*3.6;
+document.body.classList.toggle('moving',v>(document.body.classList.contains('moving')?5:10));
+if(now-trip.at>6e5){trip={d:0,t:0,max:0,at:now};prev=null}
+if(prev&&v>3){var m=map.distance(prev.p,here),dt=now-prev.t;if(dt<15000&&m<600){trip.d+=m;trip.t+=dt;odo+=m/1000;trip.max=Math.max(trip.max,v)}}
+prev={p:here,t:now};trip.at=now;if(now-saved>15000){saved=now;save('trip',trip);save('odo',odo)}online()}
+function info(){$('info').textContent=[wx,pray].filter(Boolean).join('  |  ')}
+function getJson(u,ok){var x=new XMLHttpRequest();x.open('GET',u);x.onload=function(){try{ok(JSON.parse(x.responseText))}catch(e){}};x.send()}
+// الطقس ومواقيت الصلاة
+var times=load('times');
+function online(){var p=here||[31.95,35.93],now=Date.now(),day=new Date(),key=day.getDate()+'-'+(day.getMonth()+1)+'-'+day.getFullYear();
+if(now-weatherAt<9e5)return;weatherAt=now;
+getJson('https://api.open-meteo.com/v1/forecast?latitude='+p[0]+'&longitude='+p[1]+'&current=temperature_2m,weather_code',function(r){var k=r.current.weather_code,w=k==45||k==48?'ضباب، خفف السرعة':k>=95?'عواصف رعدية':k>=71&&k<=77||k==85||k==86?'ثلوج':k>=51&&k<=82?'مطر':k>=2?'غائم':'صحو';wx=Math.round(r.current.temperature_2m)+'° '+w;info()});
+getJson('https://api.aladhan.com/v1/timings/'+key+'?latitude='+p[0]+'&longitude='+p[1]+'&method=23',function(r){times={day:key,t:r.data.timings};save('times',times);prayer()})}
+var NAMES={Fajr:'الفجر',Dhuhr:'الظهر',Asr:'العصر',Maghrib:'المغرب',Isha:'العشاء'},called='';
+function prayer(){if(!times)return;var d=new Date(),n=d.getHours()*60+d.getMinutes(),next='',low=false;
+Object.keys(NAMES).forEach(function(k){var h=times.t[k].split(':'),m=h[0]*60+ +h[1];if(!next&&m>n)next=NAMES[k]+' '+times.t[k].slice(0,5);
+if(n>=m&&n<m+4){low=true;if(called!==k){called=k;say('حان وقت أذان '+NAMES[k])}}});
+pray=next||'';Car.duck(low);info()}
+function ask(t,v){return prompt(t,v||'')}
+function service(){var m=load('service')||{};
+var km=ask('بعد كم كيلومتر تغيير الزيت القادم؟',m.oil?Math.max(0,Math.round(m.oil-odo)):'');if(km===null)return;
+var lic=ask('تاريخ انتهاء الترخيص (مثال 2027-05-30)',m.lic);if(lic===null)return;
+var ins=ask('تاريخ انتهاء التأمين (مثال 2027-05-30)',m.ins);if(ins===null)return;
+save('service',{oil:+km?odo+ +km:0,lic:lic,ins:ins});say('تم حفظ مواعيد الصيانة')}
+function remind(){var m=load('service');if(!m)return;var t=[];
+if(m.oil&&m.oil-odo<200)t.push('موعد تغيير الزيت');
+[['lic','الترخيص'],['ins','التأمين']].forEach(function(a){var d=Date.parse(m[a[0]]);if(d&&d-Date.now()<12096e5)t.push('موعد تجديد '+a[1])});
+if(t.length)alert('تذكير: '+t.join('، '))}
+function nearest(type,label){if(!here)return say('لم يتحدد موقعك بعد');say('جاري البحث عن أقرب '+label);var a='(around:15000,'+here[0]+','+here[1]+')';
+getJson('https://overpass-api.de/api/interpreter?data='+encodeURIComponent('[out:json][timeout:15];(node["amenity"="'+type+'"]'+a+';way["amenity"="'+type+'"]'+a+';);out center 60;'),function(r){
+var l=r.elements.map(function(e){var c=e.center||e;return[c.lat,c.lon]}).sort(function(x,y){return map.distance(here,x)-map.distance(here,y)});
+if(!l.length)return say('لم أجد '+label+' قريباً');show_place(l[0]);go()})}
+var KEYS=['mycar','car','home','fav','feeds','mycams','service','odo','parked','limit','h12','lastfeed'];
+function backup(){var o={};KEYS.forEach(function(k){try{if(localStorage[k]!=null)o[k]=localStorage[k]}catch(e){}});Car.backup(JSON.stringify(o))}
+function restore(f){if(!f)return;var r=new FileReader();r.onload=function(){try{var o=JSON.parse(r.result);KEYS.forEach(function(k){if(typeof o[k]==='string')localStorage[k]=o[k]});location.reload()}catch(e){alert('ملف غير صالح')}};r.readAsText(f)}
+[['رحلتي',function(){alert('المسافة: '+(trip.d/1000).toFixed(1)+' كم\nمدة السير: '+Math.round(trip.t/60000)+' دقيقة\nالمتوسط: '+(trip.t?Math.round(trip.d/trip.t*3600):0)+' كم/س\nالأعلى: '+Math.round(trip.max)+' كم/س')}],
+['الصيانة',service],['اركن هنا',function(){if(!here)return say('لم يتحدد موقعك بعد');save('parked',here);say('حفظت موقع السيارة')}],
+['وين صفّيت',function(){var p=load('parked');if(p&&map){show_place(p);say('هنا صفّيت سيارتك')}else say('لم تحفظ موقعاً بعد')}],
+['أقرب وقود',function(){nearest('fuel','محطة وقود')}],['أقرب مستشفى',function(){nearest('hospital','مستشفى')}],
+['استيراد خريطة',function(){Car.importMap()}],['نسخ احتياطي',backup],['استعادة النسخة',function(){$('restore').click()}],['إغلاق',function(){}]
+].forEach(function(a){var b=document.createElement('button');b.textContent=a[0];b.onclick=function(){more(false);a[1]()};$('acts').appendChild(b)});
+online();prayer();setInterval(function(){online();prayer()},30000);setTimeout(remind,3000);
 // أول تشغيل: اختيار السيارة، وبعدها استئناف آخر محطة
 if(!load('mycar'))setup();
 else{var last=load('last');if(last){queue=byFreq(load('radio')||BASE);var n=queue.map(function(r){return r.u}).indexOf(last.u);if(n<0){queue=[last];n=0}play(n)}}
