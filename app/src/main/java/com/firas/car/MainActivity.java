@@ -157,6 +157,7 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         web = new WebView(this);
         setContentView(web);
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         createSession();
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         WebSettings s = web.getSettings();
@@ -323,7 +324,7 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void speak(String text) { if (tts != null) tts.speak(text, 0, null, "nav"); }
         @JavascriptInterface public void locate() { runOnUiThread(() -> startLocation()); }
-        @JavascriptInterface public void gps() { startActivity(new Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)); }
+        @JavascriptInterface public void gps() { safeStart(new Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS), 0); }
         @JavascriptInterface public void setHome() {
             try { startActivity(new Intent(android.provider.Settings.ACTION_HOME_SETTINGS)); }
             catch (Exception e) { runOnUiThread(() -> js("say('اضغط زر Home ثم اختر لانشر السيارة دائماً')")); }
@@ -334,7 +335,7 @@ public class MainActivity extends Activity {
             am.dispatchMediaKeyEvent(new android.view.KeyEvent(0, code));
             am.dispatchMediaKeyEvent(new android.view.KeyEvent(1, code));
         }
-        @JavascriptInterface public void btSettings() { startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)); }
+        @JavascriptInterface public void btSettings() { safeStart(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS), 0); }
         @JavascriptInterface public void youtube(final double x, final double y, final double w, final double h) { runOnUiThread(() -> openYoutube(x, y, w, h)); }
         @JavascriptInterface public void youtubeClose() { runOnUiThread(() -> closeYoutube()); }
         @JavascriptInterface public void youtubeMoving(final boolean moving) {
@@ -355,13 +356,17 @@ public class MainActivity extends Activity {
             return on;
         }
         @JavascriptInterface public void importMap() {
-            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 3);
+            safeStart(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 3);
         }
         @JavascriptInterface public void backup(String text) {
             backupText = text;
-            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, "car-launcher-backup.json"), 4);
+            safeStart(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, "car-launcher-backup.json"), 4);
         }
         @JavascriptInterface public void duck(final boolean low) { runOnUiThread(() -> { if (player != null) player.setVolume(low ? 0.15f : 1f); }); }
+        private void safeStart(Intent i, int code) {
+            try { if (code > 0) startActivityForResult(i, code); else startActivity(i); }
+            catch (Exception e) { runOnUiThread(() -> js("say('هذه الخاصية غير متوفرة على الشاشة')")); }
+        }
         @JavascriptInterface public void open(String pkg) {
             Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
             if (i != null) startActivity(i);

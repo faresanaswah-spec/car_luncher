@@ -127,9 +127,11 @@ function save(k,v){try{localStorage[k]=JSON.stringify(v)}catch(e){}}
 if(!window.Car){var demo=new Audio();window.Car={play:function(u){demo.src=u;demo.play().then(function(){state(true)},function(){failed()})},toggle:function(){if(demo.paused)demo.play();else demo.pause();state(!demo.paused)},songs:function(){return '[]'},apps:function(){return '[]'},open:function(){},duck:function(){},importMap:function(){say('الاستيراد داخل التطبيق فقط')},backup:function(){say('النسخ داخل التطبيق فقط')},muted:function(){return demo.muted},mute:function(){demo.muted=!demo.muted;return demo.muted},youtube:function(){$('ytmsg').textContent='يوتيوب يعمل داخل التطبيق المثبت'},youtubeClose:function(){},youtubeMoving:function(){},bluetooth:function(){},key:function(){},btSettings:function(){},setHome:function(){},nav:function(){},rss:function(){setTimeout(function(){$('list').textContent='الأخبار تعمل داخل التطبيق المثبت فقط'})},gps:function(){say('الموقع يعمل داخل التطبيق المثبت')},locate:function(){navigator.geolocation.watchPosition(function(p){var c=p.coords;pos(c.latitude,c.longitude,c.speed||0,c.heading)},function(){say('المعاينة لا تحدد الموقع، ثبّت التطبيق')},{enableHighAccuracy:true})},speak:function(t){if(window.speechSynthesis){var u=new SpeechSynthesisUtterance(t);u.lang='ar';speechSynthesis.speak(u)}}}}
 var queue=[],at=0,force=null;
 function $(i){return document.getElementById(i)}
-function night(){if(force!==null)return force;var h=new Date().getHours();return h<6||h>=18}
+function night(){if(force!==null)return force;var d=new Date(),h=d.getHours();
+if(typeof times!=='undefined'&&times&&times.t&&times.t.Sunrise){var n=h*60+d.getMinutes(),m=function(x){var a=x.split(':');return a[0]*60+parseInt(a[1],10)};return n<m(times.t.Sunrise)||n>=m(times.t.Maghrib)}
+return h<6||h>=18}
 function closeYt(){if(document.body.classList.contains('yt')){document.body.classList.remove('yt');if(map)map.invalidateSize();Car.youtubeClose()}}
-function youtube(){cur='yt';btMode=false;Car.bluetooth();state(false);document.body.classList.add('yt');if(map){map.invalidateSize();if(here)map.setView(here)}
+function youtube(){clearTimeout(retryTimer);cur='yt';btMode=false;Car.bluetooth();state(false);document.body.classList.add('yt');if(map){map.invalidateSize();if(here)map.setView(here)}
 var a=document.querySelector('aside').getBoundingClientRect(),t=$('tabs').getBoundingClientRect();
 Car.youtube(a.left/innerWidth,(t.bottom+4)/innerHeight,a.width/innerWidth,(a.bottom-t.bottom-4)/innerHeight)}
 function tab(b){closeYt();save('tab',b.textContent);[].forEach.call($('tabs').children,function(x){x.className=x===b?'on':''})}
@@ -143,14 +145,15 @@ function rds(t){$('rds').textContent='RDS ♪ '+t}
 function dial(x){$('rds').textContent='RDS';var fm=x.u.indexOf('content:')!==0,f=freq(x.n);$('player').className=fm?'box fm':'box';document.body.classList.toggle('tuned',fm);
 $('freq').textContent=f?f.toFixed(1)+' FM':'بث إنترنت';$('needle').style.left=(f?(f-88)*5:0)+'%'}
 var btMode=false;
-function bt(){cur='bt';btMode=true;Car.bluetooth();dial({n:'',u:'content:'});state(false);$('now').textContent='صوت الهاتف عبر البلوتوث';
+function bt(){clearTimeout(retryTimer);cur='bt';btMode=true;Car.bluetooth();dial({n:'',u:'content:'});state(false);$('now').textContent='صوت الهاتف عبر البلوتوث';
 show([{n:'تشغيل / إيقاف',k:85},{n:'الأغنية التالية',k:87},{n:'الأغنية السابقة',k:88},{n:'إعدادات البلوتوث'}],function(i,x){if(x.k)Car.key(x.k);else Car.btSettings()})}
 function ctrl(d){if(!d)return label(Car.mute());if(btMode)Car.key(d<0?88:d>0?87:85);else if(d)step(d);else Car.toggle()}
-function play(i){closeYt();btMode=false;if(!queue.length)return;at=(i+queue.length)%queue.length;$('now').textContent=queue[at].n;dial(queue[at]);if(queue[at].u.indexOf('content:')!==0)save('last',queue[at]);state(false);Car.play(queue[at].u)}
+function play(i){clearTimeout(retryTimer);retries=0;closeYt();btMode=false;if(!queue.length)return;at=(i+queue.length)%queue.length;$('now').textContent=queue[at].n;dial(queue[at]);if(queue[at].u.indexOf('content:')!==0)save('last',queue[at]);state(false);Car.play(queue[at].u)}
 function step(d){play(at+d)}
-function state(p){}
+var retries=0,retryTimer;
+function state(p){if(p)retries=0}
 function label(m){$('pp').textContent=m?'تشغيل الصوت':'كتم الصوت'}
-function failed(c){$('now').textContent='تعذر التشغيل، جرّب غيرها '+(c||'');state(false)}
+function failed(c){if(retries<6){retries++;clearTimeout(retryTimer);retryTimer=setTimeout(function(){if(!btMode&&queue[at]&&!document.body.classList.contains('yt'))Car.play(queue[at].u)},10000)}$('now').textContent='تعذر التشغيل، جرّب غيرها '+(c||'');state(false)}
 function show(items,pick,empty){var l=$('list');l.textContent=items.length?'':empty;
 items.forEach(function(x,i){var b=document.createElement('button');var f=cur=='radio'&&freq(x.n);b.textContent=f?x.n+' • '+f.toFixed(1):x.n;b.onclick=function(){pick(i,x)};l.appendChild(cur=='radio'?star(x,b):b)})}
 function isFav(x){return(load('fav')||[]).indexOf(x.u)>=0?1:0}
@@ -275,7 +278,7 @@ hold($('speed'),function(){if(!here)return say('لم يتحدد موقعك بع�
 getCams();window.addEventListener('online',getCams);
 label(Car.muted());
 if(load('tab')==='الأخبار')[].forEach.call($('tabs').children,function(b){if(b.textContent==='الأخبار')b.click()});
-function more(on){$('more').style.display=on?'block':'none'}
+function more(on){if(on)closeYt();$('more').style.display=on?'block':'none'}
 var trip=load('trip')||{d:0,t:0,max:0,at:0},odo=load('odo')||0,prev=null,saved=0,wx='',pray='',weatherAt=0;
 function onMove(c){var now=Date.now(),v=(c.speed||0)*3.6;
 document.body.classList.toggle('moving',v>(document.body.classList.contains('moving')?5:10));
