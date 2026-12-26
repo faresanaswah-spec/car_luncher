@@ -28,6 +28,9 @@ import java.util.Scanner;
 public class MainActivity extends Activity {
     private WebView web;
     private ExoPlayer player;
+    private final android.content.BroadcastReceiver bt = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(android.content.Context c, Intent i) { js("window.btConnected&&btConnected()"); }
+    };
     private String backupText;
     private WebView yt;
     private android.view.View video;
@@ -129,6 +132,10 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> pick;
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
+        if (code == 5 && result == RESULT_OK && data != null) {
+            java.util.ArrayList<String> said = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+            if (said != null && !said.isEmpty()) js("command(" + JSONObject.quote(said.get(0)) + ")");
+        }
         if (result == RESULT_OK && data != null && data.getData() != null) {
             final Uri u = data.getData();
             if (code == 3) new Thread(() -> {
@@ -159,6 +166,7 @@ public class MainActivity extends Activity {
         setContentView(web);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         createSession();
+        registerReceiver(bt, new android.content.IntentFilter("android.bluetooth.device.action.ACL_CONNECTED"));
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -181,7 +189,7 @@ public class MainActivity extends Activity {
         });
         web.addJavascriptInterface(new Bridge(), "Car");
         String audio = Build.VERSION.SDK_INT >= 33 ? "android.permission.READ_MEDIA_AUDIO" : "android.permission.READ_EXTERNAL_STORAGE";
-        requestPermissions(new String[]{"android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION", audio}, 1);
+        requestPermissions(new String[]{"android.permission.BLUETOOTH_CONNECT", "android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION", audio}, 1);
         load();
     }
 
@@ -239,7 +247,7 @@ public class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) { load(); }
     @Override public void onBackPressed() { if (video != null) removeVideo(); else if (yt != null && yt.canGoBack()) yt.goBack(); }
-    @Override protected void onDestroy() { ((android.location.LocationManager) getSystemService(LOCATION_SERVICE)).removeUpdates(where); closeYoutube(); release(); session.release(); if (tts != null) tts.shutdown(); super.onDestroy(); }
+    @Override protected void onDestroy() { ((android.location.LocationManager) getSystemService(LOCATION_SERVICE)).removeUpdates(where); unregisterReceiver(bt); closeYoutube(); release(); session.release(); if (tts != null) tts.shutdown(); super.onDestroy(); }
 
     private void release() { if (player != null) player.release(); player = null; }
 
@@ -366,6 +374,14 @@ public class MainActivity extends Activity {
         private void safeStart(Intent i, int code) {
             try { if (code > 0) startActivityForResult(i, code); else startActivity(i); }
             catch (Exception e) { runOnUiThread(() -> js("say('هذه الخاصية غير متوفرة على الشاشة')")); }
+        }
+        @JavascriptInterface public void voice() {
+            safeStart(new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "ar-JO"), 5);
+        }
+        @JavascriptInterface public void volume(int dir) {
+            ((android.media.AudioManager) getSystemService(AUDIO_SERVICE)).adjustStreamVolume(3, dir, 0);
         }
         @JavascriptInterface public void open(String pkg) {
             Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
