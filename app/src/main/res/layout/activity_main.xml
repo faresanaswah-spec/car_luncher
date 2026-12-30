@@ -498,6 +498,22 @@
                             android:src="@drawable/ic_list" />
                     </LinearLayout>
 
+                    <TextView
+                        android:id="@+id/tvRds"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:ellipsize="marquee"
+                        android:focusable="true"
+                        android:focusableInTouchMode="true"
+                        android:marqueeRepeatLimit="marquee_forever"
+                        android:maxLines="1"
+                        android:scrollHorizontally="true"
+                        android:singleLine="true"
+                        android:text=""
+                        android:textColor="@color/text_muted"
+                        android:textSize="11sp" />
+
                     <com.fares.luxurycarlauncher.EqualizerBarsView
                         android:id="@+id/eqBars"
                         android:layout_width="match_parent"
