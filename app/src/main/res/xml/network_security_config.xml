@@ -9,5 +9,6 @@
     <base-config cleartextTrafficPermitted="false" />
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">45.63.116.205</domain>
+        <domain includeSubdomains="false">fm.ttu.edu.jo</domain>
     </domain-config>
 </network-security-config>
