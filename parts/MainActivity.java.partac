@@ -1,0 +1,417 @@
+                        .setNegativeButton("Later", null)
+                                .show();
+                    } else {
+                        Toast.makeText(this, "Already up to date",
+                                Toast.LENGTH_SHORT).show();
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        "Update check failed", Toast.LENGTH_SHORT).show());
+            }
+        }).start();
+    }
+
+    private void downloadUpdate(String apkUrl) {
+        Toast.makeText(this, "Downloading update…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                java.io.File dir = new java.io.File(getCacheDir(), "updates");
+                dir.mkdirs();
+                java.io.File apk = new java.io.File(dir, "update.apk");
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection)
+                        new java.net.URL(apkUrl).openConnection();
+                c.setConnectTimeout(10_000);
+                c.setReadTimeout(30_000);
+                try (java.io.InputStream in = c.getInputStream();
+                     java.io.FileOutputStream out =
+                             new java.io.FileOutputStream(apk)) {
+                    byte[] buf = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                }
+                android.net.Uri uri = androidx.core.content.FileProvider
+                        .getUriForFile(this,
+                                "com.fares.luxurycarlauncher.fileprovider", apk);
+                Intent install = new Intent(Intent.ACTION_VIEW);
+                install.setDataAndType(uri,
+                        "application/vnd.android.package-archive");
+                install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        | Intent.FLAG_ACTIVITY_NEW_TASK);
+                runOnUiThread(() -> startActivity(install));
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        "Update download failed", Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    private void refreshRadioUi() {
+        Station station = currentStation();
+        if (station == null) return;
+        boolean playing = radioService != null && radioService.isPlayWhenReady();
+        boolean buffering = radioService != null && radioService.isBuffering();
+        String error = radioService != null ? radioService.getLastError() : null;
+
+        tvStationName.setText(station.name);
+        tvStationInitial.setText(station.name.isEmpty()
+                ? "♪" : station.name.substring(0, 1).toUpperCase(Locale.US));
+        String sleepSuffix = sleepEndMs > System.currentTimeMillis()
+                ? " · 💤 " + Math.max(1,
+                        (sleepEndMs - System.currentTimeMillis()) / 60_000L) + "m" : "";
+        String song = radioService != null ? radioService.getStreamTitle() : null;
+        tvStationMeta.setText(error != null ? error
+                : buffering ? "Buffering…  ·  " + station.frequency + sleepSuffix
+                : song != null ? "♪ " + song
+                : station.frequency + sleepSuffix);
+        btnPlayPause.setImageResource(playing ? R.drawable.ic_pause : R.drawable.ic_play);
+        EqualizerBarsView eqBars = findViewById(R.id.eqBars);
+        if (eqBars != null) {
+            eqBars.setAccentColor(accentColor());
+            eqBars.setPlaying(playing && !buffering);
+            if (playing) attachVisualizer(eqBars);
+        }
+        applyEqualizer();
+        refreshFavoriteChips(station);
+        updateFavoriteIcon(btnFavorite, station);
+        if (stationAdapter != null) stationAdapter.notifyDataSetChanged();
+    }
+
+    private void refreshFavoriteChips(Station current) {
+        StringBuilder key = new StringBuilder();
+        for (Station station : stations) {
+            if (favorites.contains(station.id)) key.append(station.id).append(',');
+        }
+        key.append('|').append(current != null ? current.id : "")
+                .append('|').append(accentIndex);
+        if (key.toString().equals(lastChipsKey)) return;
+        lastChipsKey = key.toString();
+        chipsRow.removeAllViews();
+        float density = getResources().getDisplayMetrics().density;
+        boolean any = false;
+        for (final Station station : stations) {
+            if (!favorites.contains(station.id)) continue;
+            any = true;
+            Button chip = new Button(this);
+            chip.setText(station.name);
+            chip.setAllCaps(false);
+            chip.setTextSize(12.5f);
+            chip.setTypeface(android.graphics.Typeface.create("sans-serif-medium",
+                    android.graphics.Typeface.NORMAL));
+            boolean isCurrent = current != null && current.id.equals(station.id);
+            chip.setTextColor(isCurrent ? accentColor() : Color.parseColor("#F4F6F8"));
+            chip.setBackgroundResource(R.drawable.bg_chip);
+            chip.setMinWidth(0);
+            chip.setMinimumWidth(0);
+            chip.setPadding(Math.round(14 * density), 0, Math.round(14 * density), 0);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Math.round(32 * density));
+            params.setMarginEnd(Math.round(7 * density));
+            chip.setLayoutParams(params);
+            chip.setOnClickListener(v -> playStation(station));
+            chipsRow.addView(chip);
+        }
+        chipsScroll.setVisibility(any ? View.VISIBLE : View.GONE);
+    }
+
+    private void toggleFavorite(Station station) {
+        if (station == null) return;
+        if (favorites.contains(station.id)) {
+            favorites.remove(station.id);
+            Toast.makeText(this, station.name + " removed from favorites",
+                    Toast.LENGTH_SHORT).show();
+        } else {
+            favorites.add(station.id);
+            Toast.makeText(this, station.name + " ★ favorite", Toast.LENGTH_SHORT).show();
+        }
+        prefs.edit().putStringSet("favorite_stations", new HashSet<>(favorites)).apply();
+        refreshRadioUi();
+    }
+
+    private void updateFavoriteIcon(ImageButton button, Station station) {
+        boolean favorite = station != null && favorites.contains(station.id);
+        button.setColorFilter(favorite ? Color.parseColor("#7EA2F2") : Color.parseColor("#8B93A1"));
+    }
+
+    // ----------------------------------------------------------- station drawer
+
+    private void setupStationDrawer() {
+        ListView list = findViewById(R.id.lvStations);
+        stationAdapter = new StationAdapter();
+        list.setAdapter(stationAdapter);
+        list.setOnItemClickListener((parent, view, position, id) -> {
+            Station station = stationAdapter.getItem(position);
+            if (station != null) playStation(station);
+        });
+        findViewById(R.id.btnCloseStations).setOnClickListener(v -> closeDrawers());
+        btnFilterFavorites.setOnClickListener(v -> {
+            favoritesOnly = !favoritesOnly;
+            btnFilterFavorites.setText(favoritesOnly
+                    ? R.string.favorites : R.string.all_stations);
+            stationAdapter.notifyDataSetChanged();
+            if (favoritesOnly && favorites.isEmpty()) {
+                Toast.makeText(this, "No favorites yet — tap ☆ on a station",
+                        Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private void toggleStationDrawer() {
+        boolean show = stationDrawer.getVisibility() != View.VISIBLE;
+        closeDrawers();
+        if (show) {
+            stationDrawer.setVisibility(View.VISIBLE);
+            stationAdapter.notifyDataSetChanged();
+        }
+    }
+
+    private class StationAdapter extends BaseAdapter {
+        private List<Station> visibleStations() {
+            List<Station> visible = new ArrayList<>();
+            for (Station station : stations) {
+                if (favoritesOnly && !favorites.contains(station.id)) continue;
+                if (!stationQuery.isEmpty()
+                        && !(station.name + " " + station.metaLine())
+                                .toLowerCase(Locale.ROOT).contains(stationQuery)) {
+                    continue;
+                }
+                visible.add(station);
+            }
+            // Favourites float to the top of the full list.
+            visible.sort((a, b) -> Boolean.compare(
+                    favorites.contains(b.id), favorites.contains(a.id)));
+            return visible;
+        }
+
+        @Override
+        public int getCount() {
+            return visibleStations().size();
+        }
+
+        @Override
+        public Station getItem(int position) {
+            List<Station> visible = visibleStations();
+            return position >= 0 && position < visible.size() ? visible.get(position) : null;
+        }
+
+        @Override
+        public long getItemId(int position) {
+            return position;
+        }
+
+        @Override
+        public View getView(int position, View convertView, ViewGroup parent) {
+            View row = convertView;
+            if (row == null) {
+                row = LayoutInflater.from(MainActivity.this)
+                        .inflate(R.layout.item_station, parent, false);
+            }
+            Station station = getItem(position);
+            if (station == null) return row;
+            Station current = currentStation();
+            boolean isCurrent = current != null && current.id.equals(station.id);
+            boolean playing = radioService != null && radioService.isPlayWhenReady();
+
+            TextView indicator = row.findViewById(R.id.tvStationPlaying);
+            indicator.setText(isCurrent && playing ? "●" : "");
+            TextView name = row.findViewById(R.id.tvItemStationName);
+            name.setText(station.name);
+            name.setTextColor(isCurrent
+                    ? Color.parseColor("#7EA2F2") : Color.parseColor("#F4F6F8"));
+            TextView meta = row.findViewById(R.id.tvItemStationMeta);
+            meta.setText(station.metaLine());
+            ImageButton favorite = row.findViewById(R.id.btnItemFavorite);
+            updateFavoriteIcon(favorite, station);
+            favorite.setOnClickListener(v -> toggleFavorite(station));
+            return row;
+        }
+    }
+
+    // --------------------------------------------------------------- app drawer
+
+    private void setupAppDrawer() {
+        GridView grid = findViewById(R.id.gvApps);
+        appAdapter = new AppAdapter();
+        grid.setAdapter(appAdapter);
+        grid.setOnItemClickListener((parent, view, position, id) -> {
+            ResolveInfo info = filteredApps.get(position);
+            Intent launch = new Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setComponent(new ComponentName(
+                            info.activityInfo.packageName, info.activityInfo.name))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                            | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            closeDrawers();
+            recordRecentApp(info);
+            launchIntent(launch, "Could not open " + appLabel(info));
+        });
+        grid.setOnItemLongClickListener((parent, view, position, id) -> {
+            ResolveInfo info = filteredApps.get(position);
+            String flat = new ComponentName(info.activityInfo.packageName,
+                    info.activityInfo.name).flattenToString();
+            if (pinnedApps.contains(flat)) {
+                pinnedApps.remove(flat);
+                Toast.makeText(this, "Unpinned " + info.loadLabel(getPackageManager()),
+                        Toast.LENGTH_SHORT).show();
+            } else if (pinnedApps.size() >= 4) {
+                Toast.makeText(this, "Max 4 pinned apps — long-press one to unpin",
+                        Toast.LENGTH_SHORT).show();
+                return true;
+            } else {
+                pinnedApps.add(flat);
+                Toast.makeText(this, "Pinned " + info.loadLabel(getPackageManager()),
+                        Toast.LENGTH_SHORT).show();
+            }
+            prefs.edit().putString("pinned_apps",
+                    String.join(";", pinnedApps)).apply();
+            refreshPinnedStrip();
+            return true;
+        });
+        findViewById(R.id.btnCloseApps).setOnClickListener(v -> closeDrawers());
+        EditText search = findViewById(R.id.etAppSearch);
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override
+            public void afterTextChanged(Editable editable) {
+                filterApps(editable.toString());
+            }
+        });
+
+        // Querying every app can take a moment on a slow head unit.
+        new Thread(() -> {
+            Intent query = new Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_LAUNCHER);
+            List<ResolveInfo> found = getPackageManager().queryIntentActivities(query, 0);
+            List<ResolveInfo> filtered = new ArrayList<>();
+            for (ResolveInfo info : found) {
+                if (!getPackageName().equals(info.activityInfo.packageName)) {
+                    filtered.add(info);
+                }
+            }
+            Collections.sort(filtered, (a, b) -> String.CASE_INSENSITIVE_ORDER.compare(
+                    String.valueOf(a.loadLabel(getPackageManager())),
+                    String.valueOf(b.loadLabel(getPackageManager()))));
+            runOnUiThread(() -> {
+                launchableApps.clear();
+                launchableApps.addAll(filtered);
+                EditText searchBox = findViewById(R.id.etAppSearch);
+                filterApps(searchBox.getText().toString());
+            });
+        }, "app-drawer-loader").start();
+    }
+
+    private void filterApps(String query) {
+        String needle = query == null ? "" : query.trim().toLowerCase(Locale.US);
+        filteredApps.clear();
+        for (ResolveInfo info : launchableApps) {
+            String label = appLabel(info);
+            if (needle.isEmpty() || label.toLowerCase(Locale.US).contains(needle)) {
+                filteredApps.add(info);
+            }
+        }
+        if (needle.isEmpty()) {
+            java.util.List<String> recent = java.util.Arrays.asList(
+                    prefs.getString("recent_apps", "").split(";"));
+            filteredApps.sort((a, b) -> {
+                int ia = recent.indexOf(a.activityInfo.packageName + "/"
+                        + a.activityInfo.name);
+                int ib = recent.indexOf(b.activityInfo.packageName + "/"
+                        + b.activityInfo.name);
+                if (ia < 0 && ib < 0) return 0;
+                if (ia < 0) return 1;
+                if (ib < 0) return -1;
+                return Integer.compare(ia, ib);
+            });
+        }
+        if (appAdapter != null) appAdapter.notifyDataSetChanged();
+        findViewById(R.id.tvNoApps).setVisibility(
+                filteredApps.isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
+    private void toggleAppDrawer() {
+        boolean show = appDrawer.getVisibility() != View.VISIBLE;
+        closeDrawers();
+        if (show) appDrawer.setVisibility(View.VISIBLE);
+    }
+
+    private void closeDrawers() {
+        stationDrawer.setVisibility(View.GONE);
+        appDrawer.setVisibility(View.GONE);
+        volumePanel.setVisibility(View.GONE);
+        settingsPanel.setVisibility(View.GONE);
+        weatherPanel.setVisibility(View.GONE);
+        musicDrawer.setVisibility(View.GONE);
+        statsPanel.setVisibility(View.GONE);
+        findViewById(R.id.poiPanel).setVisibility(View.GONE);
+        findViewById(R.id.hudOverlay).setVisibility(View.GONE);
+        if (youtubePanel.getVisibility() == View.VISIBLE) {
+            youtubePanel.setVisibility(View.GONE);
+            if (webYouTube != null) webYouTube.onPause();
+        }
+    }
+
+    private class AppAdapter extends BaseAdapter {
+        @Override
+        public int getCount() {
+            return filteredApps.size();
+        }
+
+        @Override
+        public ResolveInfo getItem(int position) {
+            return filteredApps.get(position);
+        }
+
+        @Override
+        public long getItemId(int position) {
+            return position;
+        }
+
+        @Override
+        public View getView(int position, View convertView, ViewGroup parent) {
+            View cell = convertView;
+            if (cell == null) {
+                cell = LayoutInflater.from(MainActivity.this)
+                        .inflate(R.layout.item_app, parent, false);
+            }
+            ResolveInfo info = getItem(position);
+            String key = info.activityInfo.packageName + "/"
+                    + info.activityInfo.name;
+            ImageView icon = cell.findViewById(R.id.ivAppIcon);
+            android.graphics.drawable.Drawable drawable = appIconCache.get(key);
+            if (drawable == null) {
+                drawable = info.loadIcon(getPackageManager());
+                if (appIconCache.size() < 200) appIconCache.put(key, drawable);
+            }
+            icon.setImageDrawable(drawable);
+            TextView label = cell.findViewById(R.id.tvAppLabel);
+            label.setText(appLabel(info));
+            return cell;
+        }
+    }
+
+    // --------------------------------------------------------------- shortcuts
+
+    private void launchIntent(Intent intent, String errorMessage) {
+        try {
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, errorMessage, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void toggleMute() {
+        AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+        if (audio == null) return;
+        audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI);
+        updateMuteIcon();
+    }
+
+    private void updateMuteIcon() {
+        AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+        boolean muted = audio != null && audio.isStreamMute(AudioManager.STREAM_MUSIC);
+        btnMute.setImageResource(muted ? R.drawable.ic_volume_off : R.drawable.ic_volume);
+        btnMute.setAlpha(muted ? 0.55f : 1f);
+    }
+}
