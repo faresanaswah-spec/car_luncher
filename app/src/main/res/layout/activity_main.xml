@@ -114,7 +114,7 @@
                             android:text="0:00"
                             android:textColor="@color/text_primary"
                             android:singleLine="true"
-                            android:textSize="12sp" />
+                            android:textSize="11.5sp" />
                     </LinearLayout>
 
                     <ImageButton
@@ -150,7 +150,7 @@
                     android:letterSpacing="0.18"
                     android:text="@string/kmh"
                     android:textColor="@color/text_muted"
-                    android:textSize="12sp" />
+                    android:textSize="11.5sp" />
 
                 <TextView
                     android:id="@+id/tvAvgMax"
@@ -190,13 +190,13 @@
                     android:maxLines="1"
                     android:text="—"
                     android:textColor="@color/text_primary"
-                    android:textSize="12sp" />
+                    android:textSize="11.5sp" />
 
                 <View
                     android:layout_width="1dp"
                     android:layout_height="24dp"
-                    android:layout_marginStart="8dp"
-                    android:layout_marginEnd="8dp"
+                    android:layout_marginStart="5dp"
+                    android:layout_marginEnd="5dp"
                     android:background="@color/hairline" />
 
                 <ImageView
@@ -215,13 +215,13 @@
                     android:maxLines="1"
                     android:text="@string/weather_loading"
                     android:textColor="@color/text_primary"
-                    android:textSize="12sp" />
+                    android:textSize="11.5sp" />
 
                 <View
                     android:layout_width="1dp"
                     android:layout_height="24dp"
-                    android:layout_marginStart="8dp"
-                    android:layout_marginEnd="8dp"
+                    android:layout_marginStart="5dp"
+                    android:layout_marginEnd="5dp"
                     android:background="@color/hairline" />
 
                 <LinearLayout
@@ -238,7 +238,7 @@
                         android:maxLines="1"
                         android:text="--:--"
                         android:textColor="@color/text_primary"
-                        android:textSize="12.5sp" />
+                        android:textSize="11.5sp" />
 
                     <TextView
                         android:id="@+id/tvDayDate"
@@ -510,6 +510,8 @@
                         android:maxLines="1"
                         android:scrollHorizontally="true"
                         android:singleLine="true"
+                        android:gravity="start"
+                        android:textDirection="ltr"
                         android:text=""
                         android:textColor="@color/text_muted"
                         android:textSize="11sp" />
@@ -517,8 +519,8 @@
                     <com.fares.luxurycarlauncher.EqualizerBarsView
                         android:id="@+id/eqBars"
                         android:layout_width="match_parent"
-                        android:layout_height="34dp"
-                        android:layout_marginTop="10dp" />
+                        android:layout_height="26dp"
+                        android:layout_marginTop="8dp" />
 
                     <View
                         android:layout_width="match_parent"
@@ -539,8 +541,8 @@
 
                         <ImageButton
                             android:id="@+id/btnPlayPause"
-                            android:layout_width="58dp"
-                            android:layout_height="58dp"
+                            android:layout_width="54dp"
+                            android:layout_height="54dp"
                             android:layout_marginStart="12dp"
                             android:layout_marginEnd="12dp"
                             android:background="@drawable/bg_play_button"
