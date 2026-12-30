@@ -14,6 +14,15 @@ jobs:
       - run: cat parts/MainActivity.java.part* > app/src/main/java/com/fares/luxurycarlauncher/MainActivity.java
       - run: pip install pillow && python3 tools/make_car.py && python3 tools/make_icons.py
       - run: gradle assembleDebug
+      - name: Sign with the launcher's own key (updates install over the top)
+        run: |
+          base64 -d signing/debug.keystore.b64 > /tmp/debug.keystore
+          APKSIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)
+          ZIPALIGN=$(ls $ANDROID_HOME/build-tools/*/zipalign | sort -V | tail -1)
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          $ZIPALIGN -f -p 4 $APK /tmp/aligned.apk
+          $APKSIGNER sign --ks /tmp/debug.keystore --ks-pass pass:android --out $APK /tmp/aligned.apk
+          $APKSIGNER verify $APK
       - name: Prepare update.json
         run: |
           CODE=$(grep -oP 'versionCode \K[0-9]+' app/build.gradle)
