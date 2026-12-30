@@ -1,5 +1,7 @@
 name: APK
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -9,6 +11,21 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.7' }
+      - run: cat parts/MainActivity.java.part* > app/src/main/java/com/fares/luxurycarlauncher/MainActivity.java
+      - run: pip install pillow && python3 tools/make_car.py && python3 tools/make_icons.py
       - run: gradle assembleDebug
-      - uses: actions/upload-artifact@v4
-        with: { name: CarLauncher-apk, path: app/build/outputs/apk/debug/app-debug.apk }
+      - name: Prepare update.json
+        run: |
+          CODE=$(grep -oP 'versionCode \K[0-9]+' app/build.gradle)
+          NAME=$(grep -oP "versionName '\K[^']+" app/build.gradle)
+          cat > update.json <<JSON
+          {"versionCode": $CODE, "versionName": "$NAME", "apkUrl": "https://github.com/faresanaswah-spec/car_luncher/releases/latest/download/app-debug.apk", "notes": "LuxuryCarLauncher $NAME"}
+          JSON
+          echo "TAG=v$NAME" >> $GITHUB_ENV
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: LuxuryCarLauncher ${{ env.TAG }}
+          files: |
+            app/build/outputs/apk/debug/app-debug.apk
+            update.json
