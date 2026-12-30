@@ -1,4 +1,4 @@
-float[] distance = new float[1];
+loat[] distance = new float[1];
         Location.distanceBetween(lastLocation.getLatitude(),
                 lastLocation.getLongitude(), parkedLat, parkedLon, distance);
         float bearing = lastLocation.bearingTo(new Location("") {{
@@ -1125,7 +1125,7 @@ float[] distance = new float[1];
         map.setBuiltInZoomControls(false);
         map.setTilesScaledToDpi(true);
         map.setMinZoomLevel(4.0);
-        map.setMaxZoomLevel(19.0);
+        map.setMaxZoomLevel(18.0);
         map.getController().setZoom(15.0);
         map.getController().setCenter(new GeoPoint(WeatherClient.DEFAULT_LAT, WeatherClient.DEFAULT_LON));
 
@@ -1758,4 +1758,4 @@ float[] distance = new float[1];
                                         + " " + json.optString("notes", ""))
                                 .setPositiveButton("Download & install",
                                         (d, w) -> downloadUpdate(apkUrl))
-        
+         
