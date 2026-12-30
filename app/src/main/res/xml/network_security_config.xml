@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Cleartext HTTP is blocked everywhere except the one Jordanian station
+  (Rotana Radio Jordan 99.9) that only publishes an http:// Icecast stream.
+  If that station moves to HTTPS, delete this exception and the
+  android:networkSecurityConfig attribute from the manifest.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">45.63.116.205</domain>
+    </domain-config>
+</network-security-config>
