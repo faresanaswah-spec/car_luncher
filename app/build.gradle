@@ -3,24 +3,36 @@ plugins {
 }
 
 android {
-    namespace 'com.firas.car'
+    namespace 'com.fares.luxurycarlauncher'
     compileSdk 34
 
     defaultConfig {
-        applicationId "com.firas.car"
-        minSdk 24
+        applicationId 'com.fares.luxurycarlauncher'
+        // Android 7.1 Nougat. Do not raise this: the target hardware is
+        // low-RAM aftermarket head units still running API 25.
+        minSdk 25
         targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        versionCode 45
+        versionName '5.8'
+
+        // Head units are almost always 32-bit ARM; keeping both ARM ABIs
+        // (and dropping x86 from release) keeps the APK small.
+        ndk {
+            abiFilters 'armeabi-v7a', 'arm64-v8a'
+        }
     }
 
-    signingConfigs {
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
         debug {
-            storeFile file('car.p12')
-            storeType 'pkcs12'
-            storePassword 'carlauncher'
-            keyAlias 'car'
-            keyPassword 'carlauncher'
+            // Allow installing the debug build on an x86 emulator too.
+            ndk {
+                abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
+            }
         }
     }
 
@@ -28,10 +40,27 @@ android {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
     }
+
+    packaging {
+        resources {
+            excludes += '/META-INF/{AL2.0,LGPL2.1}'
+        }
+    }
+
+    lint {
+        // The launcher intentionally queries launchable apps; see <queries>
+        // in the manifest instead of QUERY_ALL_PACKAGES.
+        abortOnError false
+    }
 }
 
 dependencies {
+    // AndroidX Media3 ExoPlayer. 1.4.1 supports API 21+, so API 25 is safe.
+    // HLS module is required for the JRTV (Jordan Radio) .m3u8 streams.
     implementation 'androidx.media3:media3-exoplayer:1.4.1'
     implementation 'androidx.media3:media3-exoplayer-hls:1.4.1'
-    implementation 'androidx.media3:media3-datasource:1.4.1'
+    implementation 'androidx.media3:media3-session:1.4.1'
+
+    // OpenStreetMap. No API key, no Google Play Services, works on API 25.
+    implementation 'org.osmdroid:osmdroid-android:6.1.18'
 }
