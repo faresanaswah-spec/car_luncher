@@ -1,16 +1,24 @@
-ptString("versionName", "")
+nt("versionCode");
+                String apkUrl = json.getString("apkUrl");
+                int localCode = getPackageManager()
+                        .getPackageInfo(getPackageName(), 0).versionCode;
+                runOnUiThread(() -> {
+                    if (remoteCode > localCode) {
+                        new AlertDialog.Builder(this)
+                                .setTitle("Update available")
+                                .setMessage(json.optString("versionName", "")
                                         + " " + json.optString("notes", ""))
                                 .setPositiveButton("Download & install",
                                         (d, w) -> downloadUpdate(apkUrl))
                                 .setNegativeButton("Later", null)
                                 .show();
-                    } else {
+                    } else if (!silent) {
                         Toast.makeText(this, "Already up to date",
                                 Toast.LENGTH_SHORT).show();
                     }
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this,
+                if (!silent) runOnUiThread(() -> Toast.makeText(this,
                         "Update check failed", Toast.LENGTH_SHORT).show());
             }
         }).start();
