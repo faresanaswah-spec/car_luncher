@@ -64,6 +64,15 @@
                 : buffering ? "Buffering…  ·  " + station.frequency + sleepSuffix
                 : song != null ? "♪ " + song
                 : station.frequency + sleepSuffix);
+        TextView tvRds = findViewById(R.id.tvRds);
+        if (tvRds != null) {
+            String rds = song != null ? "RDS · " + song
+                    : "RDS · " + station.name + " · " + station.frequency
+                    + (station.genre != null && !station.genre.isEmpty()
+                            ? " · " + station.genre : "");
+            if (!rds.equals(tvRds.getText().toString())) tvRds.setText(rds);
+            tvRds.setSelected(true);
+        }
         btnPlayPause.setImageResource(playing ? R.drawable.ic_pause : R.drawable.ic_play);
         EqualizerBarsView eqBars = findViewById(R.id.eqBars);
         if (eqBars != null) {
