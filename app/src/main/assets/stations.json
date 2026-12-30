@@ -1,0 +1,96 @@
+{
+  "comment": "Jordanian online radio stations. Edit this file to add/remove stations; no code change needed. All 13 streams re-verified live 2026-12-29. Streams move from time to time - if one stops, replace its url here.",
+  "stations": [
+    {
+      "frequency": "95.3 FM · Amman",
+      "genre": "Arabic pop",
+      "id": "mazaj",
+      "name": "Mazaj FM",
+      "url": "https://mazajfm.ice.infomaniak.ch/mazajfm-192.mp3"
+    },
+    {
+      "frequency": "102.1 FM · Amman",
+      "genre": "Arabic hits / news",
+      "id": "hala",
+      "name": "Hala FM",
+      "url": "https://hala-alrayamedia.radioca.st/;"
+    },
+    {
+      "frequency": "99.9 FM · Amman",
+      "genre": "Arabic pop",
+      "id": "rotana",
+      "name": "Rotana Radio Jordan",
+      "url": "http://45.63.116.205:8000/stream"
+    },
+    {
+      "id": "hayat",
+      "name": "Hayat FM",
+      "frequency": "104.7 FM · Amman",
+      "genre": "News / talk",
+      "url": "https://dc1.serverse.com/proxy/kjxwtpdt/stream"
+    },
+    {
+      "frequency": "104.3 FM · Amman",
+      "genre": "English classics & hits",
+      "id": "bliss",
+      "name": "Bliss 104.3",
+      "url": "https://bliss1-alrayamedia.radioca.st/;"
+    },
+    {
+      "frequency": "92.0 FM · Amman",
+      "genre": "Pop",
+      "id": "mood",
+      "name": "Mood FM",
+      "url": "https://securestreams2.autopo.st:1241/live"
+    },
+    {
+      "frequency": "90.0 FM · Amman",
+      "genre": "National / Arabic programme",
+      "id": "jordan_radio",
+      "name": "Jordan Radio · إذاعة المملكة",
+      "url": "https://jrtv-live.ercdn.net/jrradio/jordanradiovideo.m3u8"
+    },
+    {
+      "frequency": "96.3 FM · Amman",
+      "genre": "English programme",
+      "id": "radio_jordan_english",
+      "name": "Radio Jordan 96.3",
+      "url": "https://jrtv-live.ercdn.net/jrradio/englishradiovideo.m3u8"
+    },
+    {
+      "frequency": "107.9 FM",
+      "genre": "Arabic / talk",
+      "id": "jeish",
+      "name": "Jeish FM",
+      "url": "https://jeishfm-alrayamedia.radioca.st/;"
+    },
+    {
+      "id": "watar",
+      "name": "Watar FM",
+      "frequency": "Amman",
+      "genre": "Arabic pop",
+      "url": "https://securestreams2.autopo.st:1243/live"
+    },
+    {
+      "id": "nai",
+      "name": "Nai FM",
+      "frequency": "101.5 FM · Amman",
+      "genre": "Arabic pop",
+      "url": "https://naifm.radioca.st/;"
+    },
+    {
+      "id": "play995",
+      "name": "Play 99.5",
+      "frequency": "99.5 FM · Amman",
+      "genre": "English hits",
+      "url": "https://play995.radioca.st//stream"
+    },
+    {
+      "id": "quran",
+      "name": "إذاعة القرآن الكريم",
+      "frequency": "JRTV",
+      "genre": "Quran",
+      "url": "https://jrtv-live.ercdn.net/jrradio/quranradio.m3u8"
+    }
+  ]
+}
