@@ -1,0 +1,1752 @@
+package com.fares.luxurycarlauncher;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothProfile;
+import android.content.BroadcastReceiver;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.database.Cursor;
+import android.content.ServiceConnection;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Color;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Outline;
+import android.graphics.Rect;
+import android.location.Location;
+import android.location.LocationListener;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.location.LocationManager;
+import android.media.AudioManager;
+import android.media.MediaPlayer;
+import android.media.audiofx.Visualizer;
+import android.media.audiofx.Equalizer;
+import android.media.ToneGenerator;
+import android.net.wifi.WifiManager;
+import android.net.Uri;
+import android.os.BatteryManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.provider.Settings;
+import android.provider.MediaStore;
+import android.speech.RecognizerIntent;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.KeyEvent;
+import android.view.LayoutInflater;
+import android.view.MotionEvent;
+import android.view.Surface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
+import android.view.WindowManager;
+import android.widget.BaseAdapter;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.EditText;
+import android.widget.GridView;
+import android.widget.ImageButton;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.osmdroid.config.Configuration;
+import org.osmdroid.tileprovider.MapTileProviderBasic;
+import org.osmdroid.tileprovider.cachemanager.CacheManager;
+import org.osmdroid.events.MapEventsReceiver;
+import org.osmdroid.views.overlay.MapEventsOverlay;
+import org.osmdroid.views.overlay.Polyline;
+import org.osmdroid.views.overlay.TilesOverlay;
+import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase;
+import org.osmdroid.util.BoundingBox;
+import org.osmdroid.util.MapTileIndex;
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory;
+import org.osmdroid.util.GeoPoint;
+import org.osmdroid.views.MapView;
+import org.osmdroid.views.overlay.Marker;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Collections;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Tesla V11/V12-style car Home launcher (landscape, API 25+).
+ *
+ * Left 35%: driving visualisation with digital GPS speed. Right 65%:
+ * full-bleed dark OpenStreetMap (dark-filtered OSM tiles) with a floating
+ * Now Playing radio card. Slim 64dp app dock along the bottom.
+ * Radio playback lives in {@link RadioService} so it survives leaving
+ * this screen.
+ */
+public class MainActivity extends Activity implements LocationListener {
+
+    private static final String PREFS = "car_launcher";
+    private static final int REQUEST_PERMISSIONS = 42;
+
+    private SharedPreferences prefs;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    // Views
+    private TextView tvClock, tvDayDate, tvWeather, tvTrip, tvDriveTime;
+    private TextView tvGpsStatus, tvHeading, tvSpeed, tvSpeedUnit, tvBattery;
+    private TextView tvStationName, tvStationMeta, tvStationInitial;
+    private TextView tvSpeedLimit, tvAvgMax;
+    private ImageView ivWifi, ivBluetooth;
+    private LinearLayout chipsRow;
+    private View chipsScroll;
+    private String lastChipsKey = "";
+    private ImageButton btnPlayPause, btnFavorite, btnMute, btnFollow;
+    private ImageView ivDayNight;
+    private View gpsDot, volumePanel, settingsPanel, weatherPanel, screensaver;
+    private View musicDrawer, youtubePanel, statsPanel;
+    private WebView webYouTube;
+    private TextView tvRoadName, tvBtDevice, tvMusicNow;
+    private long lastRoadCheckMs = 0;
+    private double lastRoadLat = 0, lastRoadLon = 0;
+    private MediaPlayer localPlayer;
+    private int localIndex = -1;
+    private BaseAdapter trackAdapter;
+    private SeekBar seekVolume, seekBrightness;
+    private DrivingVisualizationView drivingView;
+    private MapView map;
+    private Marker positionMarker;
+    private Marker parkedMarker;
+    private LinearLayout pinnedStrip;
+    private final List<String> pinnedApps = new ArrayList<>();
+    private int eqPreset = 0;
+    private int lastEqSession = -1;
+    private final List<Equalizer> equalizers = new ArrayList<>();
+    private int fuelUse = 0;
+    private boolean autoStartRadio = false;
+    private String autoLaunchApp = "";
+    private boolean autoLaunchPending = false;
+    // Once per process: returning Home must never relaunch the app and
+    // trap the driver away from the launcher/settings.
+    private static boolean autoLaunchDoneThisProcess = false;
+    private double parkedLat = 0, parkedLon = 0;
+    private String languagePref = "system";
+    private boolean fullMap = false;
+    private boolean rainRadar = false;
+    private boolean autoZoom = true;
+    private long manualZoomUntilMs = 0;
+    private long lastAutoZoomMs = 0;
+    private TilesOverlay rainOverlay;
+    private boolean trailEnabled = false;
+    private Polyline trailLine;
+    private GeoPoint lastTrailPoint;
+    private int overspeedLimit = 0;
+    private boolean overspeedAlerted = false;
+    private String poiCategory = "fuel";
+    private final java.util.List<GeoPoint> trailPoints = new java.util.ArrayList<>();
+    private String lastPrayerAlertKey = "";
+    private String stationQuery = "";
+    private boolean headingUp = true;
+    private int harshBrakes = 0, harshAccels = 0;
+    private float prevSpeedKmh = 0f;
+    private long prevSpeedMs = 0, lastHarshMs = 0;
+    private final java.util.List<Float> speedSamples = new java.util.ArrayList<>();
+    private int sampleTick = 0;
+    private TextView tvHudSpeed, tvHudUnit;
+    private long lastFixMs = 0;      // any accepted fix (speed-silence check)
+    private long lastGpsFixMs = 0;   // GPS-provider fix (coarse-fix filter)
+    private int poiRequestSeq = 0;
+    private int clockTickCount = 0;
+    private boolean lowBatteryWarned = false;
+    private Visualizer visualizer;
+    private int visualizerSession = 0;
+    private boolean batterySaver = false;
+    private boolean dailyTripReset = false;
+    private final java.util.Map<String, android.graphics.drawable.Drawable> appIconCache =
+            new java.util.HashMap<>();
+    private final java.util.Map<String, String> appLabelCache =
+            new java.util.HashMap<>();
+    private static final int COLOR_SPEED_NORMAL = 0xFFF4F6F8;
+    private static final int COLOR_SPEED_WARN = 0xFFFF9F0A;
+    private static final int COLOR_SPEED_OVER = 0xFFFF453A;
+    private static final String[] EQ_NAMES = {"Flat", "Bass", "Vocal", "Treble", "Loudness"};
+    private static final int[][] EQ_GAINS = {
+            {0, 0, 0, 0, 0}, {600, 400, 0, 0, 0}, {-200, 0, 400, 400, 200},
+            {0, 0, 0, 400, 600}, {500, 200, 0, 200, 500}};
+    private View stationDrawer, appDrawer;
+    private Button btnFilterFavorites;
+
+    // Radio
+    private RadioService radioService;
+    private boolean radioBound = false;
+    private boolean radioStarted = false;
+    private List<Station> stations = new ArrayList<>();
+    private final Set<String> favorites = new HashSet<>();
+    private boolean favoritesOnly = false;
+    private StationAdapter stationAdapter;
+
+    // Apps
+    private final List<ResolveInfo> launchableApps = new ArrayList<>();
+    private final List<ResolveInfo> filteredApps = new ArrayList<>();
+    private AppAdapter appAdapter;
+
+    // Driving state
+    private LocationManager locationManager;
+    private Location lastLocation;
+    private double tripMeters = 0;
+    private long driveSeconds = 0;
+    private double tripBMeters = 0;
+    private long driveBSeconds = 0;
+    private boolean activeTripB = false;
+    private float currentSpeedKmh = 0f;
+    private float maxSpeedKmh = 0f;
+    private int speedLimitKmh = 0;
+    private long lastLimitCheckMs = 0;
+    private double lastLimitLat = 0, lastLimitLon = 0;
+    private int lastMapHour = -1;
+    private boolean followMap = true;
+    private boolean clock24h = true;
+    private boolean unitMph = false;
+    private boolean autoBrightness = true;
+    private boolean driveLock = false;
+    private boolean driveLockedNow = false;
+    private boolean satelliteMap = false;
+    private int accentIndex = 0;
+    private double totalMeters = 0;
+    private int sleepMinutes = 0;
+    private int serviceIntervalKm = 0;
+    private double lastServiceMeters = 0;
+    private boolean serviceToastShown = false;
+    private boolean screensaverOn = false;
+    private boolean speedVolumeOn = false;
+    private int baseVolume = -1;
+    private int lastAppliedSpeedVolume = -1;
+    private long lastTouchMs = System.currentTimeMillis();
+    private boolean offlineDownloading = false;
+    private org.json.JSONObject dailyMeters = new org.json.JSONObject();
+    private long lastCameraCheckMs = 0;
+    private double lastCameraLat = 0, lastCameraLon = 0;
+    private String lastCameraAlertKey = "";
+    private long sleepEndMs = 0;
+    private static final int REQUEST_VOICE = 7001;
+    private static final String[] ACCENT_NAMES = {"Blue", "Red", "White", "Green", "Amber"};
+    private static final String[] ACCENT_COLORS =
+            {"#3E6AE1", "#E8112D", "#E8ECF1", "#30D158", "#FF9F0A"};
+    private static final class Track {
+        final long id;
+        final String title;
+        final String artist;
+        final long durationMs;
+        Track(long id, String title, String artist, long durationMs) {
+            this.id = id;
+            this.title = title;
+            this.artist = artist;
+            this.durationMs = durationMs;
+        }
+    }
+
+    private final List<Track> tracks = new ArrayList<>();
+    private final Runnable sleepRunnable = () -> {
+        sleepMinutes = 0;
+        sleepEndMs = 0;
+        if (radioService != null) radioService.stopPlayback();
+        else startService(new Intent(this, RadioService.class)
+                .setAction(RadioService.ACTION_STOP));
+        Toast.makeText(this, "Sleep timer: radio off", Toast.LENGTH_SHORT).show();
+        refreshRadioUi();
+    };
+    private SensorManager sensorManager;
+    private long lastGpsBearingMs = 0;
+    private long lastCompassMs = 0;
+    private double weatherLat = WeatherClient.DEFAULT_LAT;
+    private double weatherLon = WeatherClient.DEFAULT_LON;
+    private boolean weatherIsDefaultPlace = true;
+    private long lastWeatherFetchMs = 0;
+
+    // ------------------------------------------------------------------ life
+
+    @Override
+    protected void attachBaseContext(Context base) {
+        SharedPreferences saved = base.getSharedPreferences("car_launcher", MODE_PRIVATE);
+        String language = saved.getString("language", "system");
+        if ("ar".equals(language) || "en".equals(language)) {
+            Locale locale = new Locale(language);
+            Locale.setDefault(locale);
+            android.content.res.Configuration config = new android.content.res.Configuration(base.getResources().getConfiguration());
+            config.setLocale(locale);
+            super.attachBaseContext(base.createConfigurationContext(config));
+        } else {
+            super.attachBaseContext(base);
+        }
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        clock24h = prefs.getBoolean("clock_24h", true);
+        unitMph = prefs.getBoolean("unit_mph", false);
+        autoBrightness = prefs.getBoolean("auto_brightness", true);
+        driveLock = prefs.getBoolean("drive_lock", false);
+        satelliteMap = prefs.getBoolean("satellite_map", false);
+        accentIndex = Math.max(0, Math.min(prefs.getInt("accent_index", 0), ACCENT_COLORS.length - 1));
+        totalMeters = prefs.getFloat("total_meters", 0f);
+        serviceIntervalKm = prefs.getInt("service_interval_km", 0);
+        lastServiceMeters = prefs.getFloat("last_service_meters", 0f);
+        screensaverOn = prefs.getBoolean("screensaver", false);
+        speedVolumeOn = prefs.getBoolean("speed_volume", false);
+        eqPreset = Math.max(0, Math.min(prefs.getInt("eq_preset", 0), EQ_NAMES.length - 1));
+        fuelUse = prefs.getInt("fuel_use", 0);
+        autoStartRadio = prefs.getBoolean("auto_start_radio", false);
+        autoLaunchApp = prefs.getString("auto_launch_app", "");
+        if (autoLaunchApp == null) autoLaunchApp = "";
+        languagePref = prefs.getString("language", "system");
+        fullMap = prefs.getBoolean("full_map", false);
+        rainRadar = prefs.getBoolean("rain_radar", false);
+        trailEnabled = prefs.getBoolean("route_trail", false);
+        overspeedLimit = prefs.getInt("overspeed_limit", 0);
+        headingUp = prefs.getBoolean("heading_up", true);
+        harshBrakes = prefs.getInt("harsh_brakes", 0);
+        harshAccels = prefs.getInt("harsh_accels", 0);
+        batterySaver = prefs.getBoolean("battery_saver", false);
+        dailyTripReset = prefs.getBoolean("daily_trip_reset", false);
+        autoZoom = prefs.getBoolean("auto_zoom", true);
+        parkedLat = prefs.getFloat("parked_lat", 0f);
+        parkedLon = prefs.getFloat("parked_lon", 0f);
+        String pinned = prefs.getString("pinned_apps", "");
+        if (pinned != null && !pinned.isEmpty()) {
+            for (String item : pinned.split(";")) {
+                // Cap/dedupe on load too: a restored backup must not be
+                // able to overflow the pinned strip over the map.
+                if (!item.isEmpty() && !pinnedApps.contains(item)
+                        && pinnedApps.size() < 4) pinnedApps.add(item);
+            }
+        }
+        try {
+            dailyMeters = new org.json.JSONObject(
+                    prefs.getString("daily_meters", "{}"));
+        } catch (Exception ignored) {
+            dailyMeters = new org.json.JSONObject();
+        }
+        tripMeters = prefs.getFloat("trip_meters", 0f);
+        driveSeconds = prefs.getLong("drive_seconds", 0L);
+        tripBMeters = prefs.getFloat("trip_b_meters", 0f);
+        driveBSeconds = prefs.getLong("drive_b_seconds", 0L);
+        activeTripB = prefs.getBoolean("active_trip_b", false);
+        maxSpeedKmh = prefs.getFloat("max_speed_kmh", 0f);
+        // After the loads above: pruning/resetting earlier ran on the empty
+        // default JSONObject (prune was a no-op, so the daily log grew
+        // forever) and the daily reset saved "{}" over the stored history.
+        pruneDailyMeters();
+        maybeDailyTripReset();
+        try {
+            favorites.addAll(prefs.getStringSet("favorite_stations", new HashSet<>()));
+        } catch (ClassCastException corrupted) {
+            // Older restores stored the favourites set as a JSON string,
+            // which crashed every launch. Drop the bad value and start clean.
+            prefs.edit().remove("favorite_stations").apply();
+        }
+        stations = StationRepository.load(this);
+
+        // osmdroid must be configured before the MapView is inflated.
+        Configuration.getInstance().load(this, prefs);
+        Configuration.getInstance().setUserAgentValue(getPackageName());
+        Configuration.getInstance().setTileFileSystemCacheMaxBytes(60L * 1024 * 1024);
+        Configuration.getInstance().setTileFileSystemCacheTrimBytes(50L * 1024 * 1024);
+
+        setContentView(R.layout.activity_main);
+        bindViews();
+        sizeNowPlayingCard();
+        setupMap();
+        setupButtons();
+        setupStationDrawer();
+        setupAppDrawer();
+        updateClock();
+        updateSpeedUi();
+        updateTripUi();
+        applyAccent();
+        refreshPinnedStrip();
+        applyFullMap();
+        if (rainRadar) enableRainRadar();
+        refreshRadioUi();
+        fetchWeather();
+
+        // Bind (but do not start) the radio service: no notification appears
+        // until the driver actually presses play.
+        bindService(new Intent(this, RadioService.class), serviceConnection,
+                Context.BIND_AUTO_CREATE);
+
+        requestNeededPermissions();
+        maybeScheduleAutoLaunch(savedInstanceState);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        enterImmersiveMode();
+        if (map != null) map.onResume();
+        handler.removeCallbacks(clockRunnable);
+        handler.post(clockRunnable);
+        startLocationUpdates();
+        startCompass();
+        if (webYouTube != null && youtubePanel.getVisibility() == View.VISIBLE) {
+            webYouTube.onResume();
+        }
+        registerReceiver(batteryReceiver,
+                new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        handler.removeCallbacks(clockRunnable);
+        stopLocationUpdates();
+        stopCompass();
+        try {
+            unregisterReceiver(batteryReceiver);
+        } catch (IllegalArgumentException ignored) {
+            // Receiver was not registered.
+        }
+        if (map != null) map.onPause();
+        if (webYouTube != null) webYouTube.onPause();
+        saveTrip();
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        if (visualizer != null) {
+            try { visualizer.release(); } catch (Exception ignored) {}
+            visualizer = null;
+        }
+        if (localPlayer != null) {
+            try { localPlayer.release(); } catch (Exception ignored) {}
+            localPlayer = null;
+        }
+        for (Equalizer eq : equalizers) {
+            try { eq.release(); } catch (Exception ignored) {}
+        }
+        equalizers.clear();
+        if (webYouTube != null) {
+            webYouTube.stopLoading();
+            webYouTube.destroy();
+            webYouTube = null;
+        }
+        if (map != null) map.onDetach();
+        if (radioService != null) radioService.setListener(null);
+        if (radioBound) {
+            unbindService(serviceConnection);
+            radioBound = false;
+        }
+        super.onDestroy();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        // Home button pressed while already here: back to the cockpit.
+        closeDrawers();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (stationDrawer.getVisibility() == View.VISIBLE
+                || appDrawer.getVisibility() == View.VISIBLE
+                || volumePanel.getVisibility() == View.VISIBLE
+                || settingsPanel.getVisibility() == View.VISIBLE
+                || weatherPanel.getVisibility() == View.VISIBLE
+                || musicDrawer.getVisibility() == View.VISIBLE
+                || youtubePanel.getVisibility() == View.VISIBLE
+                || statsPanel.getVisibility() == View.VISIBLE
+                || findViewById(R.id.poiPanel).getVisibility() == View.VISIBLE
+                || findViewById(R.id.hudOverlay).getVisibility() == View.VISIBLE) {
+            closeDrawers();
+        }
+        // Otherwise do nothing: this is the Home screen.
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_MEDIA_NEXT:
+                nextStation();
+                return true;
+            case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+                previousStation();
+                return true;
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+            case KeyEvent.KEYCODE_HEADSETHOOK:
+                toggleRadio();
+                return true;
+            default:
+                return super.onKeyDown(keyCode, event);
+        }
+    }
+
+    private void enterImmersiveMode() {
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    // ------------------------------------------------------------------ views
+
+    private void bindViews() {
+        tvClock = findViewById(R.id.tvClock);
+        tvDayDate = findViewById(R.id.tvDayDate);
+        tvWeather = findViewById(R.id.tvWeather);
+        tvTrip = findViewById(R.id.tvTrip);
+        tvDriveTime = findViewById(R.id.tvDriveTime);
+        tvGpsStatus = findViewById(R.id.tvGpsStatus);
+        tvHeading = findViewById(R.id.tvHeading);
+        tvSpeed = findViewById(R.id.tvSpeed);
+        tvHudSpeed = findViewById(R.id.tvHudSpeed);
+        tvHudUnit = findViewById(R.id.tvHudUnit);
+        tvSpeedUnit = findViewById(R.id.tvSpeedUnit);
+        tvBattery = findViewById(R.id.tvBattery);
+        tvStationInitial = findViewById(R.id.tvStationInitial);
+        settingsPanel = findViewById(R.id.settingsPanel);
+        tvSpeedLimit = findViewById(R.id.tvSpeedLimit);
+        tvAvgMax = findViewById(R.id.tvAvgMax);
+        ivWifi = findViewById(R.id.ivWifi);
+        ivBluetooth = findViewById(R.id.ivBluetooth);
+        chipsRow = findViewById(R.id.chipsRow);
+        chipsScroll = findViewById(R.id.chipsScroll);
+        weatherPanel = findViewById(R.id.weatherPanel);
+        screensaver = findViewById(R.id.screensaver);
+        musicDrawer = findViewById(R.id.musicDrawer);
+        youtubePanel = findViewById(R.id.youtubePanel);
+        tvRoadName = findViewById(R.id.tvRoadName);
+        tvBtDevice = findViewById(R.id.tvBtDevice);
+        tvMusicNow = findViewById(R.id.tvMusicNow);
+        statsPanel = findViewById(R.id.statsPanel);
+        pinnedStrip = findViewById(R.id.pinnedStrip);
+        ivDayNight = findViewById(R.id.ivDayNight);
+        gpsDot = findViewById(R.id.gpsDot);
+        volumePanel = findViewById(R.id.volumePanel);
+        seekVolume = findViewById(R.id.seekVolume);
+        seekBrightness = findViewById(R.id.seekBrightness);
+        tvStationName = findViewById(R.id.tvStationName);
+        tvStationMeta = findViewById(R.id.tvStationMeta);
+        btnPlayPause = findViewById(R.id.btnPlayPause);
+        btnFavorite = findViewById(R.id.btnFavorite);
+        btnMute = findViewById(R.id.btnMute);
+        btnFollow = findViewById(R.id.btnFollow);
+        drivingView = findViewById(R.id.drivingView);
+        map = findViewById(R.id.map);
+        stationDrawer = findViewById(R.id.stationDrawer);
+        appDrawer = findViewById(R.id.appDrawer);
+        btnFilterFavorites = findViewById(R.id.btnFilterFavorites);
+    }
+
+    /** Keep the Now Playing card from swallowing the map on narrow screens. */
+    private void sizeNowPlayingCard() {
+        final View card = findViewById(R.id.stationInfo);
+        final View mapFrame = findViewById(R.id.mapFrame);
+        mapFrame.post(() -> {
+            float density = getResources().getDisplayMetrics().density;
+            int width = Math.round(mapFrame.getWidth() > 520 * density
+                    ? 252 * density : mapFrame.getWidth() * 0.36f);
+            ViewGroup.LayoutParams params = card.getLayoutParams();
+            params.width = width;
+            card.setLayoutParams(params);
+        });
+    }
+
+    private void setupButtons() {
+        findViewById(R.id.btnPrev).setOnClickListener(v -> previousStation());
+        findViewById(R.id.btnNext).setOnClickListener(v -> nextStation());
+        btnPlayPause.setOnClickListener(v -> toggleRadio());
+        findViewById(R.id.stationInfo).setOnClickListener(v -> toggleStationDrawer());
+        findViewById(R.id.btnStationList).setOnClickListener(v -> toggleStationDrawer());
+        findViewById(R.id.btnRadioDrawer).setOnClickListener(v -> toggleStationDrawer());
+        btnFavorite.setOnClickListener(v -> toggleFavorite(currentStation()));
+
+        findViewById(R.id.btnPhone).setOnClickListener(v ->
+                launchIntent(new Intent(Intent.ACTION_DIAL), "No phone app on this device"));
+        findViewById(R.id.btnNavigation).setOnClickListener(v -> openNavigationApp());
+        findViewById(R.id.btnNavigation).setOnLongClickListener(v -> {
+            fullMap = !fullMap;
+            prefs.edit().putBoolean("full_map", fullMap).apply();
+            applyFullMap();
+            return true;
+        });
+        findViewById(R.id.btnApps).setOnClickListener(v -> toggleAppDrawer());
+        findViewById(R.id.btnSettings).setOnClickListener(v -> toggleSettingsPanel());
+        findViewById(R.id.btnVoice).setOnClickListener(v -> startVoiceCommand());
+        findViewById(R.id.btnDockZoomOut).setOnClickListener(v -> {
+            manualZoomUntilMs = System.currentTimeMillis() + 90_000L;
+            map.getController().zoomOut();
+        });
+        findViewById(R.id.btnDockZoomIn).setOnClickListener(v -> {
+            manualZoomUntilMs = System.currentTimeMillis() + 90_000L;
+            map.getController().zoomIn();
+        });
+        findViewById(R.id.btnDockFollow).setOnClickListener(v ->
+                setFollowMap(true, true));
+        findViewById(R.id.btnDockFollow).setOnLongClickListener(v -> {
+            saveParkedLocation();
+            return true;
+        });
+        setupMusicDrawer();
+        findViewById(R.id.tabMusic).setOnClickListener(v -> toggleMusicDrawer());
+        findViewById(R.id.tabYouTube).setOnClickListener(v -> toggleYouTubePanel());
+        findViewById(R.id.btnCloseStats).setOnClickListener(v -> closeDrawers());
+        tvTrip.setOnLongClickListener(v -> {
+            toggleStatsPanel();
+            return true;
+        });
+        ivWifi.setOnClickListener(v -> launchIntent(
+                new Intent(Settings.ACTION_WIFI_SETTINGS), "Wi-Fi settings unavailable"));
+        ivBluetooth.setOnClickListener(v -> launchIntent(
+                new Intent(Settings.ACTION_BLUETOOTH_SETTINGS),
+                "Bluetooth settings unavailable"));
+        findViewById(R.id.topPill).setOnClickListener(v -> toggleWeatherPanel());
+        findViewById(R.id.btnCloseWeather).setOnClickListener(v -> closeDrawers());
+        findViewById(R.id.btnPlayPause).setOnLongClickListener(v -> {
+            cycleSleepTimer();
+            return true;
+        });
+        findViewById(R.id.btnZoomIn).setOnClickListener(v -> {
+            manualZoomUntilMs = System.currentTimeMillis() + 90_000L;
+            map.getController().zoomIn();
+        });
+        findViewById(R.id.btnZoomOut).setOnClickListener(v -> {
+            manualZoomUntilMs = System.currentTimeMillis() + 90_000L;
+            map.getController().zoomOut();
+        });
+        setupSettingsPanel();
+        setupCardSwipe();
+
+        btnMute.setOnClickListener(v -> toggleMute());
+        btnMute.setOnLongClickListener(v -> {
+            toggleVolumePanel();
+            return true;
+        });
+        btnFollow.setOnClickListener(v -> setFollowMap(true, false));
+        btnFollow.setOnLongClickListener(v -> {
+            saveParkedLocation();
+            return true;
+        });
+
+        findViewById(R.id.topPill).setOnLongClickListener(v -> {
+            headingUp = !headingUp;
+            prefs.edit().putBoolean("heading_up", headingUp).apply();
+            if (!headingUp) map.setMapOrientation(0f);
+            Toast.makeText(this, headingUp ? "Heading-up map" : "North-up map",
+                    Toast.LENGTH_SHORT).show();
+            return true;
+        });
+        tvClock.setOnClickListener(v -> {
+            clock24h = !clock24h;
+            prefs.edit().putBoolean("clock_24h", clock24h).apply();
+            updateClock();
+        });
+
+        View reset = findViewById(R.id.btnResetTrip);
+        reset.setOnClickListener(v ->
+                Toast.makeText(this, "Long-press to reset the trip", Toast.LENGTH_SHORT).show());
+        tvTrip.setOnLongClickListener(v -> {
+            if (activeTripB) { tripBMeters = 0; driveBSeconds = 0; }
+            else { tripMeters = 0; driveSeconds = 0; maxSpeedKmh = 0f; }
+            saveTrip();
+            updateTripUi();
+            Toast.makeText(this, "Trip reset", Toast.LENGTH_SHORT).show();
+            return true;
+        });
+        tvTrip.setOnClickListener(v -> {
+            activeTripB = !activeTripB;
+            prefs.edit().putBoolean("active_trip_b", activeTripB).apply();
+            updateTripUi();
+            Toast.makeText(this, activeTripB ? "Trip B" : "Trip A",
+                    Toast.LENGTH_SHORT).show();
+        });
+        reset.setOnLongClickListener(v -> {
+            if (activeTripB) {
+                tripBMeters = 0;
+                driveBSeconds = 0;
+            } else {
+                tripMeters = 0;
+                driveSeconds = 0;
+                maxSpeedKmh = 0f;
+            }
+            saveTrip();
+            updateTripUi();
+            Toast.makeText(this, "Trip reset", Toast.LENGTH_SHORT).show();
+            return true;
+        });
+
+        setupVolumePanel();
+        updateMuteIcon();
+        updateFollowIcon();
+    }
+
+    /** Zoom out as speed rises so more road ahead is visible; a manual
+     *  zoom tap pauses this for 90 seconds. */
+    private void maybeAutoZoom(float speedKmh) {
+        if (!autoZoom || !followMap) return;
+        long now = System.currentTimeMillis();
+        if (now < manualZoomUntilMs || now - lastAutoZoomMs < 5_000L) return;
+        double target = speedKmh < 30f ? 15.5
+                : speedKmh < 60f ? 14.5
+                : speedKmh < 90f ? 13.5 : 12.5;
+        if (Math.abs(map.getZoomLevelDouble() - target) >= 0.9) {
+            lastAutoZoomMs = now;
+            map.getController().setZoom(target);
+        }
+    }
+
+    private void maybeCheckRoadName(Location location) {
+        long now = System.currentTimeMillis();
+        if (now - lastRoadCheckMs < 20_000L) return;
+        float[] moved = new float[1];
+        Location.distanceBetween(lastRoadLat, lastRoadLon,
+                location.getLatitude(), location.getLongitude(), moved);
+        if (lastRoadCheckMs != 0 && moved[0] < 80f) return;
+        lastRoadCheckMs = now;
+        lastRoadLat = location.getLatitude();
+        lastRoadLon = location.getLongitude();
+        RoadNameClient.fetch(location.getLatitude(), location.getLongitude(), label -> {
+            if (label == null) return;
+            runOnUiThread(() -> {
+                tvRoadName.setText(label);
+                tvRoadName.setVisibility(View.VISIBLE);
+            });
+        });
+    }
+
+    // ---- Music: Bluetooth audio + local/USB files ----
+
+    private void toggleMusicDrawer() {
+        boolean show = musicDrawer.getVisibility() != View.VISIBLE;
+        closeDrawers();
+        if (!show) return;
+        // Media zone: same right-hand area as the radio card.
+        ViewGroup.LayoutParams musicParams = musicDrawer.getLayoutParams();
+        musicParams.width = Math.min(
+                Math.round(430 * getResources().getDisplayMetrics().density),
+                Math.round(getResources().getDisplayMetrics().widthPixels * 0.48f));
+        musicDrawer.setLayoutParams(musicParams);
+        musicDrawer.setVisibility(View.VISIBLE);
+        requestMusicPermissions();
+        refreshBluetoothDevice();
+        loadTracks();
+        updateMusicUi();
+    }
+
+    private void requestMusicPermissions() {
+        List<String> needed = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO)
+                    != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.READ_MEDIA_AUDIO);
+            }
+        } else if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
+                != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+        }
+        if (Build.VERSION.SDK_INT >= 31
+                && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
+                != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.BLUETOOTH_CONNECT);
+        }
+        if (!needed.isEmpty()) {
+            requestPermissions(needed.toArray(new String[0]), 7002);
+        }
+    }
+
+    private void refreshBluetoothDevice() {
+        tvBtDevice.setText("Bluetooth: checking…");
+        try {
+            BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+            if (adapter == null) {
+                tvBtDevice.setText("Bluetooth: not available on this device");
+                return;
+            }
+            if (!adapter.isEnabled()) {
+                tvBtDevice.setText("Bluetooth: off — tap the Bluetooth icon in the dock");
+                return;
+            }
+            adapter.getProfileProxy(this, new BluetoothProfile.ServiceListener() {
+                @Override
+                public void onServiceConnected(int profile, BluetoothProfile proxy) {
+                    String label = "Bluetooth: no audio device connected";
+                    try {
+                        List<BluetoothDevice> devices = proxy.getConnectedDevices();
+                        if (!devices.isEmpty()) {
+                            String name = devices.get(0).getName();
+                            label = "Bluetooth audio: "
+                                    + (name != null ? name : devices.get(0).getAddress());
+                        }
+                    } catch (SecurityException ignored) {
+                        label = "Bluetooth: permission needed to show device";
+                    }
+                    String result = label;
+                    runOnUiThread(() -> tvBtDevice.setText(result));
+                    adapter.closeProfileProxy(profile, proxy);
+                }
+
+                @Override
+                public void onServiceDisconnected(int profile) {}
+            }, BluetoothProfile.A2DP);
+        } catch (Exception e) {
+            tvBtDevice.setText("Bluetooth: unavailable");
+        }
+    }
+
+    private void setupMusicDrawer() {
+        findViewById(R.id.btnCloseMusic).setOnClickListener(v -> closeDrawers());
+        findViewById(R.id.btnEqualizer).setOnClickListener(v -> {
+            eqPreset = (eqPreset + 1) % EQ_NAMES.length;
+            prefs.edit().putInt("eq_preset", eqPreset).apply();
+            lastEqSession = -1;
+            applyEqualizer();
+            updateEqualizerButton();
+        });
+        updateEqualizerButton();
+        findViewById(R.id.btnMusicPlay).setOnClickListener(v -> musicPlayPause());
+        findViewById(R.id.btnMusicNext).setOnClickListener(v -> musicNext());
+        findViewById(R.id.btnMusicPrev).setOnClickListener(v -> musicPrevious());
+        ListView list = findViewById(R.id.lvTracks);
+        trackAdapter = new BaseAdapter() {
+            @Override public int getCount() { return tracks.size(); }
+            @Override public Track getItem(int position) { return tracks.get(position); }
+            @Override public long getItemId(int position) { return tracks.get(position).id; }
+
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                View view = convertView != null ? convertView
+                        : getLayoutInflater().inflate(R.layout.item_track, parent, false);
+                Track track = tracks.get(position);
+                TextView title = view.findViewById(R.id.tvTrackTitle);
+                TextView artist = view.findViewById(R.id.tvTrackArtist);
+                title.setText(track.title);
+                title.setTextColor(position == localIndex
+                        ? accentColor() : Color.parseColor("#F4F6F8"));
+                long seconds = track.durationMs / 1000;
+                artist.setText(track.artist + "  ·  "
+                        + (seconds / 60) + ":" + String.format(Locale.US, "%02d", seconds % 60));
+                return view;
+            }
+        };
+        list.setAdapter(trackAdapter);
+        list.setOnItemClickListener((parent, view, position, id) -> playTrack(position));
+    }
+
+    private void loadTracks() {
+        new Thread(() -> {
+            List<Track> found = new ArrayList<>();
+            try {
+                String[] projection = {
+                        MediaStore.Audio.Media._ID,
+                        MediaStore.Audio.Media.TITLE,
+                        MediaStore.Audio.Media.ARTIST,
+                        MediaStore.Audio.Media.DURATION};
+                try (Cursor cursor = getContentResolver().query(
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection,
+                        MediaStore.Audio.Media.IS_MUSIC + " != 0", null,
+                        MediaStore.Audio.Media.TITLE + " COLLATE NOCASE ASC")) {
+                    if (cursor != null) {
+                        while (cursor.moveToNext() && found.size() < 600) {
+                            String title = cursor.getString(1);
+                            String artist = cursor.getString(2);
+                            found.add(new Track(cursor.getLong(0),
+                                    title != null ? title : "Unknown title",
+                                    artist != null && !"<unknown>".equals(artist)
+                                            ? artist : "Unknown artist",
+                                    cursor.getLong(3)));
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+                // No permission or no media store: show the empty state.
+            }
+            runOnUiThread(() -> {
+                tracks.clear();
+                tracks.addAll(found);
+                trackAdapter.notifyDataSetChanged();
+                findViewById(R.id.tvNoTracks).setVisibility(
+                        tracks.isEmpty() ? View.VISIBLE : View.GONE);
+            });
+        }).start();
+    }
+
+    private void playTrack(int index) {
+        if (index < 0 || index >= tracks.size()) return;
+        // Local music takes over from the radio.
+        if (radioService != null && radioService.isPlayWhenReady()) toggleRadio();
+        try {
+            if (localPlayer == null) {
+                localPlayer = new MediaPlayer();
+                localPlayer.setOnCompletionListener(mp -> musicNext());
+            }
+            localPlayer.reset();
+            Uri uri = Uri.withAppendedPath(
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    String.valueOf(tracks.get(index).id));
+            localPlayer.setDataSource(this, uri);
+            localPlayer.prepare();
+            localPlayer.start();
+            localIndex = index;
+        } catch (Exception e) {
+            Toast.makeText(this, "Could not play this file", Toast.LENGTH_SHORT).show();
+        }
+        updateMusicUi();
+        trackAdapter.notifyDataSetChanged();
+    }
+
+    private void stopLocalMusic() {
+        if (localPlayer != null && localPlayer.isPlaying()) localPlayer.pause();
+        updateMusicUi();
+    }
+
+    private void musicPlayPause() {
+        if (localIndex >= 0 && localPlayer != null) {
+            if (localPlayer.isPlaying()) localPlayer.pause();
+            else localPlayer.start();
+            updateMusicUi();
+        } else {
+            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
+        }
+    }
+
+    private void musicNext() {
+        if (localIndex >= 0 && !tracks.isEmpty()) {
+            playTrack((localIndex + 1) % tracks.size());
+        } else {
+            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT);
+        }
+    }
+
+    private void musicPrevious() {
+        if (localIndex >= 0 && !tracks.isEmpty()) {
+            playTrack((localIndex - 1 + tracks.size()) % tracks.size());
+        } else {
+            dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS);
+        }
+    }
+
+    /** Sends a media key to the active session (e.g. phone over Bluetooth). */
+    private void dispatchMediaKey(int keyCode) {
+        AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+        if (audio == null) return;
+        audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, keyCode));
+        audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, keyCode));
+        Toast.makeText(this, "Sent to Bluetooth device", Toast.LENGTH_SHORT).show();
+    }
+
+    private void updateMusicUi() {
+        boolean localPlaying = localPlayer != null && localPlayer.isPlaying();
+        ImageButton play = findViewById(R.id.btnMusicPlay);
+        if (play != null) {
+            play.setImageResource(localPlaying ? R.drawable.ic_pause : R.drawable.ic_play);
+            play.setBackgroundTintList(ColorStateList.valueOf(accentColor()));
+        }
+        if (tvMusicNow != null) {
+            tvMusicNow.setText(localIndex >= 0 && localIndex < tracks.size()
+                    ? (localPlaying ? "♪ " : "❚❚ ") + tracks.get(localIndex).title
+                    : "Bluetooth / phone music — use the controls below");
+        }
+    }
+
+    // ---- YouTube inside the launcher ----
+
+    private void toggleYouTubePanel() {
+        boolean show = youtubePanel.getVisibility() != View.VISIBLE;
+        closeDrawers();
+        if (!show) return;
+        // Media zone: YouTube takes the right ~64%, map stays visible.
+        ViewGroup.LayoutParams ytParams = youtubePanel.getLayoutParams();
+        ytParams.width = Math.round(
+                getResources().getDisplayMetrics().widthPixels * 0.64f);
+        youtubePanel.setLayoutParams(ytParams);
+        youtubePanel.setVisibility(View.VISIBLE);
+        if (webYouTube == null) {
+            webYouTube = findViewById(R.id.webYouTube);
+            webYouTube.getSettings().setJavaScriptEnabled(true);
+            webYouTube.getSettings().setDomStorageEnabled(true);
+            webYouTube.getSettings().setMediaPlaybackRequiresUserGesture(false);
+            webYouTube.getSettings().setLoadWithOverviewMode(true);
+            webYouTube.getSettings().setUseWideViewPort(true);
+            webYouTube.getSettings().setMixedContentMode(
+                    android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                webYouTube.getSettings().setSafeBrowsingEnabled(true);
+            }
+            webYouTube.getSettings().setLoadWithOverviewMode(true);
+            webYouTube.getSettings().setUseWideViewPort(true);
+            webYouTube.setWebViewClient(new WebViewClient());
+            webYouTube.setWebChromeClient(new WebChromeClient());
+            findViewById(R.id.btnCloseYouTube).setOnClickListener(v -> closeDrawers());
+            findViewById(R.id.btnYouTubeBack).setOnClickListener(v -> {
+                if (webYouTube.canGoBack()) webYouTube.goBack();
+            });
+            webYouTube.loadUrl("https://m.youtube.com");
+        } else {
+            webYouTube.onResume();
+        }
+    }
+
+    private void addDailyMeters(double delta) {
+        String today = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+        try {
+            dailyMeters.put(today, dailyMeters.optDouble(today, 0) + delta);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void toggleStatsPanel() {
+        boolean show = statsPanel.getVisibility() != View.VISIBLE;
+        closeDrawers();
+        if (!show) return;
+        statsPanel.setVisibility(View.VISIBLE);
+        LinearLayout rows = findViewById(R.id.statsRows);
+        rows.removeAllViews();
+        SimpleDateFormat keyFormat = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+        SimpleDateFormat labelFormat = new SimpleDateFormat("EEE d MMM", Locale.US);
+        double weekMeters = 0;
+        double maxDay = 1;
+        double[] days = new double[7];
+        String[] labels = new String[7];
+        Calendar calendar = Calendar.getInstance();
+        for (int i = 6; i >= 0; i--) {
+            Date date = calendar.getTime();
+            days[i] = dailyMeters.optDouble(keyFormat.format(date), 0);
+            labels[i] = i == 6 ? "Today" : labelFormat.format(date);
+            weekMeters += days[i];
+            maxDay = Math.max(maxDay, days[i]);
+            calendar.add(Calendar.DAY_OF_YEAR, -1);
+        }
+        for (int i = 6; i >= 0; i--) {
+            int bars = (int) Math.round(days[i] / maxDay * 14);
+            StringBuilder bar = new StringBuilder();
+            for (int b = 0; b < bars; b++) bar.append("▮");
+            addWeatherRow(rows, String.format(Locale.US, "%-12s %6.1f km  %s",
+                    labels[i], days[i] / 1000.0, bar.toString()), i == 6);
+        }
+        addWeatherRow(rows, String.format(Locale.US,
+                "Last 7 days  %.1f km   ·   Total  %,.0f km",
+                weekMeters / 1000.0, totalMeters / 1000.0), false);
+        if (lastLocation != null) {
+            addWeatherRow(rows, String.format(Locale.US,
+                    "📍 %.5f, %.5f   ·   Altitude %.0f m",
+                    lastLocation.getLatitude(), lastLocation.getLongitude(),
+                    lastLocation.getAltitude()), false);
+        }
+        if (fuelUse > 0) {
+            addWeatherRow(rows, String.format(Locale.US,
+                    "⛽ Est. fuel this week  %.1f L  (%d L/100 km)",
+                    weekMeters / 1000.0 * fuelUse / 100.0, fuelUse), false);
+        }
+        int harshTotal = harshBrakes + harshAccels;
+        String score = harshTotal == 0 ? "Smooth ⭐"
+                : harshTotal < 10 ? "Good" : harshTotal < 30 ? "OK" : "Take it easy";
+        addWeatherRow(rows, "🚦 Driving: " + score + "   ·   harsh braking "
+                + harshBrakes + "   ·   fast starts " + harshAccels, false);
+        addFuelLogRows(rows);
+        if (speedSamples.size() > 4) {
+            addWeatherRow(rows, "Speed — last " + (speedSamples.size() * 5 / 60)
+                    + " min (max " + Math.round(maxSpeedKmh) + " km/h)", false);
+            rows.addView(speedGraphView());
+        }
+    }
+
+    private android.widget.ImageView speedGraphView() {
+        int width = 760, height = 150;
+        android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(
+                width, height, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
+        android.graphics.Paint paint = new android.graphics.Paint(
+                android.graphics.Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(Color.parseColor("#2A2F38"));
+        paint.setStrokeWidth(2f);
+        canvas.drawLine(0, height - 8, width, height - 8, paint);
+        float max = Math.max(60f, maxSpeedKmh);
+        paint.setColor(accentColor());
+        paint.setStrokeWidth(4f);
+        paint.setStyle(android.graphics.Paint.Style.STROKE);
+        android.graphics.Path path = new android.graphics.Path();
+        for (int i = 0; i < speedSamples.size(); i++) {
+            float x = width * i / (float) Math.max(1, speedSamples.size() - 1);
+            float y = height - 8 - (height - 24) * speedSamples.get(i) / max;
+            if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+        }
+        canvas.drawPath(path, paint);
+        android.widget.ImageView view = new android.widget.ImageView(this);
+        view.setImageBitmap(bitmap);
+        view.setAdjustViewBounds(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = 6;
+        view.setLayoutParams(lp);
+        return view;
+    }
+
+    private void addFuelLogRows(LinearLayout rows) {
+        try {
+            org.json.JSONArray log = new org.json.JSONArray(
+                    prefs.getString("fuel_log", "[]"));
+            if (log.length() == 0) return;
+            org.json.JSONObject last = log.getJSONObject(log.length() - 1);
+            String line = String.format(Locale.US,
+                    "⛽ Last fill  %.1f L at %,.0f km",
+                    last.optDouble("liters"), last.optDouble("odo") / 1000.0);
+            if (log.length() >= 2) {
+                org.json.JSONObject first = log.getJSONObject(0);
+                double distanceKm = (last.optDouble("odo") - first.optDouble("odo"))
+                        / 1000.0;
+                double liters = 0;
+                for (int i = 1; i < log.length(); i++) {
+                    liters += log.getJSONObject(i).optDouble("liters");
+                }
+                if (distanceKm > 10 && liters > 0) {
+                    line += String.format(Locale.US, "   ·   real use %.1f L/100 km",
+                            liters / distanceKm * 100.0);
+                }
+            }
+            addWeatherRow(rows, line, false);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void showAddFuelDialog() {
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setHint("Liters, e.g. 35.5");
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
+                | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        new AlertDialog.Builder(this)
+                .setTitle("⛽ Fuel fill")
+                .setMessage(String.format(Locale.US,
+                        "Odometer %,.0f km — how many liters did you add?",
+                        totalMeters / 1000.0))
+                .setView(input)
+                .setPositiveButton("Save", (dialog, which) -> {
+                    try {
+                        double liters = Double.parseDouble(
+                                input.getText().toString().trim());
+                        if (liters <= 0) return;
+                        org.json.JSONArray log = new org.json.JSONArray(
+                                prefs.getString("fuel_log", "[]"));
+                        org.json.JSONObject entry = new org.json.JSONObject();
+                        entry.put("liters", liters);
+                        entry.put("odo", totalMeters);
+                        entry.put("time", System.currentTimeMillis());
+                        log.put(entry);
+                        // Bound stored history: keep the newest 60 fills.
+                        while (log.length() > 60) log.remove(0);
+                        prefs.edit().putString("fuel_log", log.toString()).apply();
+                        Toast.makeText(this, "⛽ Fill saved", Toast.LENGTH_SHORT).show();
+                        if (statsPanel.getVisibility() == View.VISIBLE) {
+                            toggleStatsPanel();
+                            toggleStatsPanel();
+                        }
+                    } catch (Exception e) {
+                        Toast.makeText(this, "Enter liters as a number",
+                                Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void maybeCheckSpeedCamera(Location location) {
+        long now = System.currentTimeMillis();
+        if (now - lastCameraCheckMs < 60_000L) return;
+        float[] moved = new float[1];
+        Location.distanceBetween(lastCameraLat, lastCameraLon,
+                location.getLatitude(), location.getLongitude(), moved);
+        if (lastCameraCheckMs != 0 && moved[0] < 300f) return;
+        lastCameraCheckMs = now;
+        lastCameraLat = location.getLatitude();
+        lastCameraLon = location.getLongitude();
+        final double lat = location.getLatitude();
+        final double lon = location.getLongitude();
+        new Thread(() -> {
+            try {
+                String query = String.format(Locale.US,
+                        "[out:json][timeout:10];node(around:600,%.6f,%.6f)"
+                                + "[highway=speed_camera];out body;", lat, lon);
+                java.net.HttpURLConnection connection = (java.net.HttpURLConnection)
+                        new java.net.URL("https://overpass-api.de/api/interpreter")
+                                .openConnection();
+                connection.setConnectTimeout(8_000);
+                connection.setReadTimeout(12_000);
+                connection.setRequestMethod("POST");
+                connection.setDoOutput(true);
+                connection.setRequestProperty("User-Agent",
+                        "LuxuryCarLauncher/2.8 (Android)");
+                byte[] body = ("data=" + java.net.URLEncoder.encode(query, "UTF-8"))
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                try (java.io.OutputStream out = connection.getOutputStream()) {
+                    out.write(body);
+                }
+                if (connection.getResponseCode() != 200) return;
+                StringBuilder sb = new StringBuilder();
+                try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                        new java.io.InputStreamReader(connection.getInputStream(),
+                                java.nio.charset.StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) sb.append(line);
+                }
+                org.json.JSONArray elements =
+                        new org.json.JSONObject(sb.toString()).optJSONArray("elements");
+                if (elements == null) return;
+                for (int i = 0; i < elements.length(); i++) {
+                    org.json.JSONObject node = elements.optJSONObject(i);
+                    if (node == null) continue;
+                    double camLat = node.optDouble("lat", 0);
+                    double camLon = node.optDouble("lon", 0);
+                    float[] distance = new float[1];
+                    Location.distanceBetween(lat, lon, camLat, camLon, distance);
+                    if (distance[0] > 400f) continue;
+                    String key = String.format(Locale.US, "%.4f,%.4f", camLat, camLon);
+                    if (key.equals(lastCameraAlertKey)) continue;
+                    lastCameraAlertKey = key;
+                    int metres = Math.round(distance[0]);
+                    runOnUiThread(() -> {
+                        Toast.makeText(this, "📷 Speed camera ahead ~" + metres + " m",
+                                Toast.LENGTH_LONG).show();
+                        try {
+                            new ToneGenerator(AudioManager.STREAM_MUSIC, 80)
+                                    .startTone(ToneGenerator.TONE_PROP_BEEP, 250);
+                        } catch (Exception ignored) {
+                        }
+                    });
+                    break;
+                }
+            } catch (Exception ignored) {
+                // Camera alerts are best-effort.
+            }
+        }).start();
+    }
+
+    private void refreshPinnedStrip() {
+        if (pinnedStrip == null) return;
+        pinnedStrip.removeAllViews();
+        float density = getResources().getDisplayMetrics().density;
+        for (String flat : pinnedApps) {
+            ComponentName component = ComponentName.unflattenFromString(flat);
+            if (component == null) continue;
+            ImageButton button = new ImageButton(this);
+            try {
+                button.setImageDrawable(getPackageManager().getActivityIcon(component));
+            } catch (Exception e) {
+                continue;
+            }
+            button.setBackgroundResource(R.drawable.bg_media_button);
+            button.setPadding(Math.round(9 * density), Math.round(9 * density),
+                    Math.round(9 * density), Math.round(9 * density));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    Math.round(46 * density), Math.round(46 * density));
+            params.setMarginStart(Math.round(4 * density));
+            params.setMarginEnd(Math.round(4 * density));
+            button.setLayoutParams(params);
+            button.setOnClickListener(v -> {
+                Intent launch = new Intent(Intent.ACTION_MAIN)
+                        .addCategory(Intent.CATEGORY_LAUNCHER)
+                        .setComponent(component)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                                | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                launchIntent(launch, "Could not open app");
+            });
+            pinnedStrip.addView(button);
+        }
+        pinnedStrip.setVisibility(pinnedStrip.getChildCount() > 0
+                ? View.VISIBLE : View.GONE);
+    }
+
+    private void updateEqualizerButton() {
+        Button button = findViewById(R.id.btnEqualizer);
+        if (button != null) {
+            button.setText("Equalizer: " + EQ_NAMES[
+                    Math.max(0, Math.min(eqPreset, EQ_NAMES.length - 1))]);
+        }
+    }
+
+    private void applyEqualizer() {
+        int session = radioService != null ? radioService.getAudioSessionId() : 0;
+        if (session == 0 || session == lastEqSession) return;
+        lastEqSession = session;
+        for (Equalizer eq : equalizers) {
+            try { eq.release(); } catch (Exception ignored) {}
+        }
+        equalizers.clear();
+        if (eqPreset == 0) return;
+        try {
+            Equalizer equalizer = new Equalizer(0, session);
+            equalizer.setEnabled(true);
+            short bands = equalizer.getNumberOfBands();
+            int[] gains = EQ_GAINS[Math.min(eqPreset, EQ_GAINS.length - 1)];
+            for (short band = 0; band < bands; band++) {
+                int index = bands == 1 ? 2
+                        : Math.round(band * (gains.length - 1f) / (bands - 1f));
+                short level = (short) Math.max(equalizer.getBandLevelRange()[0],
+                        Math.min(equalizer.getBandLevelRange()[1], gains[index]));
+                equalizer.setBandLevel(band, level);
+            }
+            equalizers.add(equalizer);
+        } catch (Exception ignored) {
+            // Some head units expose no audio effects; playback continues flat.
+        }
+    }
+
+    private void saveParkedLocation() {
+        if (lastLocation == null) {
+            Toast.makeText(this, "No GPS fix yet", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        parkedLat = lastLocation.getLatitude();
+        parkedLon = lastLocation.getLongitude();
+        prefs.edit().putFloat("parked_lat", (float) parkedLat)
+                .putFloat("parked_lon", (float) parkedLon).apply();
+        showParkedMarker();
+        Toast.makeText(this, "🅿 Parked location saved", Toast.LENGTH_LONG).show();
+    }
+
+    private void showParkedMarker() {
+        if (map == null || parkedLat == 0) return;
+        if (parkedMarker == null) {
+            parkedMarker = new Marker(map);
+            parkedMarker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER);
+            parkedMarker.setIcon(getDrawable(R.drawable.ic_position));
+            parkedMarker.setInfoWindow(null);
+            parkedMarker.setTitle("Parked car");
+            map.getOverlays().add(parkedMarker);
+        }
+        parkedMarker.setPosition(new GeoPoint(parkedLat, parkedLon));
+        map.invalidate();
+    }
+
+    private void navigateToParked() {
+        if (parkedLat == 0) {
+            Toast.makeText(this, "Long-press the crosshair button to save parking first",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        Uri uri = Uri.parse(String.format(Locale.US,
+                "geo:%.6f,%.6f?q=%.6f,%.6f(Parked car)",
+                parkedLat, parkedLon, parkedLat, parkedLon));
+        launchIntent(new Intent(Intent.ACTION_VIEW, uri),
+                "No navigation app found");
+    }
+
+    private void applyFullMap() {
+        View left = findViewById(R.id.leftPanel);
+        if (left != null) left.setVisibility(fullMap ? View.GONE : View.VISIBLE);
+        positionMapChips();
+    }
+
+    /** Nearby chip + pinned strip sit at the map's bottom-left, not over
+     *  the driving panel. */
+    private void positionMapChips() {
+        float density = getResources().getDisplayMetrics().density;
+        int width = getResources().getDisplayMetrics().widthPixels;
+        int mapLeft = fullMap ? Math.round(14 * density)
+                : Math.round(width * 0.35f + 30 * density);
+        View nearby = findViewById(R.id.btnNearby);
+        if (nearby != null) {
+            FrameLayout.LayoutParams lp =
+                    (FrameLayout.LayoutParams) nearby.getLayoutParams();
+            lp.leftMargin = mapLeft;
+            nearby.setLayoutParams(lp);
+        }
+        if (pinnedStrip != null) {
+            FrameLayout.LayoutParams lp =
+                    (FrameLayout.LayoutParams) pinnedStrip.getLayoutParams();
+            lp.leftMargin = mapLeft + Math.round(168 * density);
+            pinnedStrip.setLayoutParams(lp);
+        }
+    }
+
+    private void enableRainRadar() {
+        new Thread(() -> {
+            try {
+                java.net.HttpURLConnection connection = (java.net.HttpURLConnection)
+                        new java.net.URL("https://api.rainviewer.com/public/weather-maps.json")
+                                .openConnection();
+                connection.setConnectTimeout(8_000);
+                connection.setReadTimeout(8_000);
+                connection.setRequestProperty("User-Agent", "LuxuryCarLauncher/3.0");
+                StringBuilder sb = new StringBuilder();
+                try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                        new java.io.InputStreamReader(connection.getInputStream(),
+                                java.nio.charset.StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) sb.append(line);
+                }
+                org.json.JSONArray past = new org.json.JSONObject(sb.toString())
+                        .getJSONObject("radar").getJSONArray("past");
+                String path = past.getJSONObject(past.length() - 1).optString("path", "");
+                if (path.isEmpty()) return;
+                String base = "https://tilecache.rainviewer.com" + path + "/256/";
+                OnlineTileSourceBase source = new OnlineTileSourceBase(
+                        "RainViewer", 0, 12, 256, ".png", new String[]{base}) {
+                    @Override
+                    public String getTileURLString(long tileIndex) {
+                        return getBaseUrl() + MapTileIndex.getZoom(tileIndex) + "/"
+                                + MapTileIndex.getX(tileIndex) + "/"
+                                + MapTileIndex.getY(tileIndex) + "/2/1_1.png";
+                    }
+                };
+                runOnUiThread(() -> {
+                    disableRainRadar();
+                    if (!rainRadar || map == null) return;
+                    rainOverlay = new TilesOverlay(
+                            new MapTileProviderBasic(this, source), this);
+                    rainOverlay.setLoadingBackgroundColor(android.graphics.Color.TRANSPARENT);
+                    float[] alpha = {
+                            1, 0, 0, 0, 0,
+                            0, 1, 0, 0, 0,
+                            0, 0, 1, 0, 0,
+                            0, 0, 0, 0.65f, 0};
+                    rainOverlay.setColorFilter(new android.graphics.ColorMatrixColorFilter(
+                            new android.graphics.ColorMatrix(alpha)));
+                    map.getOverlays().add(rainOverlay);
+                    map.invalidate();
+                });
+            } catch (Exception ignored) {
+                // Radar is best-effort.
+            }
+        }).start();
+    }
+
+    private void disableRainRadar() {
+        if (rainOverlay != null && map != null) {
+            map.getOverlays().remove(rainOverlay);
+            rainOverlay = null;
+            map.invalidate();
+        }
+    }
+
+    private void writeBackup(Uri uri) {
+        try {
+            org.json.JSONObject root = new org.json.JSONObject();
+            for (java.util.Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
+                Object value = entry.getValue();
+                if (value instanceof java.util.Set) {
+                    org.json.JSONArray array = new org.json.JSONArray();
+                    for (Object item : (java.util.Set<?>) value) array.put(String.valueOf(item));
+                    root.put(entry.getKey(), array);
+                } else {
+                    root.put(entry.getKey(), value);
+                }
+            }
+            try (java.io.OutputStream out = getContentResolver().openOutputStream(uri)) {
+                out.write(root.toString(2).getBytes(
+                        java.nio.charset.StandardCharsets.UTF_8));
+            }
+            Toast.makeText(this, "Settings backed up", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Backup failed", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void readBackup(Uri uri) {
+        try {
+            StringBuilder sb = new StringBuilder();
+            try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(getContentResolver().openInputStream(uri),
+                            java.nio.charset.StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) sb.append(line);
+            }
+            org.json.JSONObject root = new org.json.JSONObject(sb.toString());
+            SharedPreferences.Editor editor = prefs.edit();
+            java.util.Iterator<String> keys = root.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                Object value = root.get(key);
+                if (value instanceof Boolean) editor.putBoolean(key, (Boolean) value);
+                else if (value instanceof Integer) editor.putInt(key, (Integer) value);
+                else if (value instanceof Long) editor.putLong(key, (Long) value);
+                else if (value instanceof Double) editor.putFloat(key, ((Double) value).floatValue());
+                else if (value instanceof org.json.JSONArray) {
+                    // String sets (favourite stations) serialise as JSON
+                    // arrays; restoring them as a plain string made
+                    // getStringSet() throw ClassCastException on launch.
+                    org.json.JSONArray array = (org.json.JSONArray) value;
+                    java.util.Set<String> set = new HashSet<>();
+                    for (int i = 0; i < array.length() && set.size() < 500; i++) {
+                        String item = array.optString(i, "");
+                        if (!item.isEmpty()) set.add(item);
+                    }
+                    editor.putStringSet(key, set);
+                }
+                else editor.putString(key, String.valueOf(value));
+            }
+            editor.apply();
+            Toast.makeText(this, "Settings restored", Toast.LENGTH_SHORT).show();
+            recreate();
+        } catch (Exception e) {
+            Toast.makeText(this, "Restore failed — not a valid backup", Toast.LENGTH_LONG).show();
+        }
+    }
+
+
+    // ---- Nearby places (OpenStreetMap Overpass, no key) ----
+    private void openPoiPanel() {
+        findViewById(R.id.poiPanel).setVisibility(View.VISIBLE);
+        refreshParkedButton();
+        LinearLayout categories = findViewById(R.id.poiCategories);
+        if (categories.getChildCount() == 0) {
+            String[][] cats = {
+                    {"fuel", getString(R.string.poi_fuel)},
+                    {"restaurant|cafe|fast_food", getString(R.string.poi_food)},
+                    {"parking", getString(R.string.poi_parking)},
+                    {"pharmacy", getString(R.string.poi_pharmacy)},
+                    {"atm", getString(R.string.poi_atm)},
+            };
+            float density = getResources().getDisplayMetrics().density;
+            for (String[] cat : cats) {
+                Button chip = new Button(this);
+                chip.setText(cat[1]);
+                chip.setAllCaps(false);
+                chip.setTextSize(13.5f);
+                chip.setTextColor(Color.parseColor("#F4F6F8"));
+                chip.setBackgroundResource(R.drawable.bg_chip);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, (int) (42 * density));
+                lp.setMarginEnd((int) (8 * density));
+                chip.setLayoutParams(lp);
+                chip.setPadding((int) (16 * density), 0, (int) (16 * density), 0);
+                chip.setOnClickListener(v -> {
+                    poiCategory = cat[0];
+                    fetchPoi();
+                });
+                categories.addView(chip);
+            }
+        }
+        fetchPoi();
+    }
+
+    private void fetchPoi() {
+        final int requestSeq = ++poiRequestSeq;
+        LinearLayout rows = findViewById(R.id.poiRows);
+        rows.removeAllViews();
+        TextView loading = poiRow("…", "");
+        rows.addView(loading);
+        final double lat = lastLocation != null ? lastLocation.getLatitude() : 31.9539;
+        final double lon = lastLocation != null ? lastLocation.getLongitude() : 35.9106;
+        final String category = poiCategory;
+        new Thread(() -> {
+            java.util.List<Object[]> results = new java.util.ArrayList<>();
+            try {
+                String query = String.format(Locale.US,
+                        "[out:json][timeout:15];(node(around:4000,%.6f,%.6f)[amenity~\"^(%s)$\"];"
+                                + "way(around:4000,%.6f,%.6f)[amenity~\"^(%s)$\"];);out center 40;",
+                        lat, lon, category, lat, lon, category);
+                java.net.HttpURLConnection connection = (java.net.HttpURLConnection)
+                        new java.net.URL("https://overpass-api.de/api/interpreter")
+                                .openConnection();
+                connection.setConnectTimeout(8_000);
+                connection.setReadTimeout(20_000);
+                connection.setRequestMethod("POST");
+                connection.setDoOutput(true);
+                connection.setRequestProperty("User-Agent", "LuxuryCarLauncher/3.2 (Android)");
+                byte[] body = ("data=" + java.net.URLEncoder.encode(query, "UTF-8"))
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                try (java.io.OutputStream out = connection.getOutputStream()) {
+                    out.write(body);
+                }
+                if (connection.getResponseCode() == 200) {
+                    StringBuilder sb = new StringBuilder();
+                    try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                            new java.io.InputStreamReader(connection.getInputStream(),
+                                    java.nio.charset.StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = reader.readLine()) != null) sb.append(line);
+                    }
+                    org.json.JSONArray elements =
+                            new org.json.JSONObject(sb.toString()).optJSONArray("elements");
+                    if (elements != null) {
+                        for (int i = 0; i < elements.length(); i++) {
+                            org.json.JSONObject el = elements.optJSONObject(i);
+                            if (el == null) continue;
+                            org.json.JSONObject center = el.optJSONObject("center");
+                            double pLat = center != null ? center.optDouble("lat", 0)
+                                    : el.optDouble("lat", 0);
+                            double pLon = center != null ? center.optDouble("lon", 0)
+                                    : el.optDouble("lon", 0);
+                            if (pLat == 0 && pLon == 0) continue;
+                            org.json.JSONObject tags = el.optJSONObject("tags");
+                            String name = tags != null ? tags.optString("name", "") : "";
+                            if (name.isEmpty() && tags != null) {
+                                name = tags.optString("brand", "");
+                            }
+                            if (name.isEmpty()) name = category.split("\\|")[0];
+                            float[] distance = new float[1];
+                            Location.distanceBetween(lat, lon, pLat, pLon, distance);
+                            results.add(new Object[]{name, distance[0], pLat, pLon});
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+                // Nearby is best-effort.
+            }
+            results.sort((a, b) -> Float.compare((Float) a[1], (Float) b[1]));
+            runOnUiThread(() -> {
+                if (requestSeq != poiRequestSeq) return; // newer category tapped
+                rows.removeAllViews();
+                if (results.isEmpty()) {
+                    rows.addView(poiRow("—", ""));
+                    return;
+                }
+                int shown = 0;
+                for (Object[] result : results) {
+                    if (shown++ >= 15) break;
+                    float metres = (Float) result[1];
+                    String distance = metres < 1000f
+                            ? Math.round(metres) + " m"
+                            : String.format(Locale.US, "%.1f km", metres / 1000f);
+                    TextView row = poiRow((String) result[0], distance);
+                    final double pLat = (Double) result[2];
+                    final double pLon = (Double) result[3];
+                    final String name = (String) result[0];
+                    row.setOnClickListener(v -> {
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(
+                                    String.format(Locale.US, "geo:%.6f,%.6f?q=%.6f,%.6f(%s)",
+                                            pLat, pLon, pLat, pLon, Uri.encode(name)))));
+                        } catch (Exception e) {
+                            Toast.makeText(this, "No navigation app found",
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                    rows.addView(row);
+                }
+            });
+        }).start();
+    }
+
+    private TextView poiRow(String name, String distance) {
+        TextView row = new TextView(this);
+        row.setText(distance.isEmpty() ? name : name + "   ·   " + distance);
+        row.setTextColor(Color.parseColor("#F4F6F8"));
+        row.setTextSize(15.5f);
+        float density = getResources().getDisplayMetrics().density;
+        row.setPadding((int) (6 * density), (int) (14 * density),
+                (int) (6 * density), (int) (14 * density));
+        row.setBackgroundResource(R.drawable.bg_chip);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = (int) (8 * density);
+        row.setLayoutParams(lp);
+        return row;
+    }
+
+
+    private void wirePlaceButton(int viewId, String key, String emoji) {
+        View button = findViewById(viewId);
+        button.setOnClickListener(v -> {
+            float lat = prefs.getFloat(key + "_lat", 0f);
+            float lon = prefs.getFloat(key + "_lon", 0f);
+            if (lat == 0f && lon == 0f) {
+                Toast.makeText(this, emoji + " Long-press here while parked there to save it",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(
+                        String.format(Locale.US, "geo:%f,%f?q=%f,%f(%s)",
+                                lat, lon, lat, lon, Uri.encode(key)))));
+            } catch (Exception e) {
+                Toast.makeText(this, "No navigation app found", Toast.LENGTH_SHORT).show();
+            }
+        });
+        button.setOnLongClickListener(v -> {
+            if (lastLocation == null) {
+                Toast.makeText(this, "Waiting for GPS…", Toast.LENGTH_SHORT).show();
+                return true;
+            }
+            prefs.edit()
+                    .putFloat(key + "_lat", (float) lastLocation.getLatitude())
+                    .putFloat(key + "_lon", (float) lastLocation.getLongitude())
+                    .apply();
+            Toast.makeText(this, emoji + " Saved current location",
+                    Toast.LENGTH_SHORT).show();
+            return true;
+        });
+    }
+
+    private void checkPrayerAlert() {
+        java.util.List<String> times = WeatherClient.prayerTimesToday;
+        if (times == null || times.isEmpty()) return;
+        String now = new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
+        for (String entry : times) {
+            String[] parts = entry.split("\\|");
+            if (parts.length == 2 && parts[0].equals(now)
+                    && !entry.equals(lastPrayerAlertKey)) {
+                lastPrayerAlertKey = entry;
+                Toast.makeText(this, "🕌 حان وقت صلاة " + parts[1] + " · " + parts[0],
+                        Toast.LENGTH_LONG).show();
+                try {
+                    new ToneGenerator(AudioManager.STREAM_MUSIC, 70)
+                            .startTone(ToneGenerator.TONE_PROP_BEEP, 600);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    private void writeGpx(Uri uri) {
+        try {
+            StringBuilder gpx = new StringBuilder();
+            gpx.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+            gpx.append("<gpx version=\"1.1\" creator=\"LuxuryCarLauncher\">")
+                    .append("<trk><name>Route</name><trkseg>\n");
+            for (GeoPoint point : trailPoints) {
+                gpx.append(String.format(Locale.US,
+                        "<trkpt lat=\"%.6f\" lon=\"%.6f\"></trkpt>\n",
+                        point.getLatitude(), point.getLongitude()));
+            }
+            gpx.append("</trkseg></trk></gpx>\n");
+            try (java.io.OutputStream out = getContentResolver().openOutputStream(uri)) {
+                out.write(gpx.toString().getBytes(
+                        java.nio.charset.StandardCharsets.UTF_8));
+            }
+            Toast.makeText(this, "Route exported (" + trailPoints.size() + " points)",
+                    Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Export failed", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+
+    private void refreshParkedButton() {
+        Button button = findViewById(R.id.btnParkedPlace);
+        if (button == null) return;
+        if (parkedLat == 0 || lastLocation == null) {
+            button.setText(R.string.place_parked);
+            return;
+        }
+        
