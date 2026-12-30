@@ -664,7 +664,14 @@ loat[] distance = new float[1];
             refreshSettingsLabels();
             maybeDailyTripReset();
         });
-        findViewById(R.id.btnUpdate).setOnClickListener(v -> checkForUpdate());
+        findViewById(R.id.btnUpdate).setOnClickListener(v -> checkForUpdate(false));
+        long lastCheck = prefs.getLong("last_update_check", 0);
+        if (System.currentTimeMillis() - lastCheck > 6 * 3600_000L) {
+            prefs.edit().putLong("last_update_check",
+                    System.currentTimeMillis()).apply();
+            new android.os.Handler(android.os.Looper.getMainLooper())
+                    .postDelayed(() -> checkForUpdate(true), 6000);
+        }
         findViewById(R.id.btnUpdate).setOnLongClickListener(v -> {
             android.widget.EditText input = new android.widget.EditText(this);
             input.setText(prefs.getString("update_url", ""));
@@ -1728,16 +1735,17 @@ loat[] distance = new float[1];
     /** Self-update: fetches {versionCode, apkUrl} JSON from the URL set
      *  by long-pressing the update button, downloads the APK and opens
      *  the system installer. Same signing key = installs over the top. */
-    private void checkForUpdate() {
+    private void checkForUpdate(boolean silent) {
         String url = prefs.getString("update_url",
                 "https://github.com/faresanaswah-spec/car_luncher/releases/latest/download/update.json");
         if (url.isEmpty()) {
+            if (silent) return;
             Toast.makeText(this,
                     "Long-press to set the update server URL first",
                     Toast.LENGTH_LONG).show();
             return;
         }
-        Toast.makeText(this, "Checking for update…", Toast.LENGTH_SHORT).show();
+        if (!silent) Toast.makeText(this, "Checking for update…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             try {
                 java.net.HttpURLConnection c = (java.net.HttpURLConnection)
@@ -1750,12 +1758,4 @@ loat[] distance = new float[1];
                 String line;
                 while ((line = r.readLine()) != null) sb.append(line);
                 org.json.JSONObject json = new org.json.JSONObject(sb.toString());
-                int remoteCode = json.getInt("versionCode");
-                String apkUrl = json.getString("apkUrl");
-                int localCode = getPackageManager()
-                        .getPackageInfo(getPackageName(), 0).versionCode;
-                runOnUiThread(() -> {
-                    if (remoteCode > localCode) {
-                        new AlertDialog.Builder(this)
-                                .setTitle("Update available")
-                                .setMessage(json.o
+                int remoteCode = json.getI
