@@ -55,6 +55,8 @@ android {
 }
 
 dependencies {
+    // FileProvider for in-app self-update installer.
+    implementation 'androidx.core:core:1.13.1'
     // AndroidX Media3 ExoPlayer. 1.4.1 supports API 21+, so API 25 is safe.
     // HLS module is required for the JRTV (Jordan Radio) .m3u8 streams.
     implementation 'androidx.media3:media3-exoplayer:1.4.1'
