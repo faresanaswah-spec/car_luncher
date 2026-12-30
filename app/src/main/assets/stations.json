@@ -1,5 +1,5 @@
 {
-  "comment": "Jordanian online radio stations. Edit this file to add/remove stations; no code change needed. All 13 streams re-verified live 2026-12-29. Streams move from time to time - if one stops, replace its url here.",
+  "comment": "Jordanian online radio stations. All 20 streams verified live 2026-12-30. Edit this file to add/remove stations; no code change needed.",
   "stations": [
     {
       "frequency": "95.3 FM · Amman",
@@ -67,7 +67,7 @@
     {
       "id": "watar",
       "name": "Watar FM",
-      "frequency": "Amman",
+      "frequency": "88.3 FM · Amman",
       "genre": "Arabic pop",
       "url": "https://securestreams2.autopo.st:1243/live"
     },
@@ -91,6 +91,55 @@
       "frequency": "JRTV",
       "genre": "Quran",
       "url": "https://jrtv-live.ercdn.net/jrradio/quranradio.m3u8"
+    },
+    {
+      "id": "fann",
+      "name": "Radio Fann",
+      "frequency": "104.2 FM · Amman",
+      "genre": "Arabic pop",
+      "url": "http://45.63.116.205:8000/stream2"
+    },
+    {
+      "id": "yaqeen",
+      "name": "Yaqeen FM",
+      "frequency": "103.7 FM · Amman",
+      "genre": "Islamic",
+      "url": "http://45.63.116.205:8000/stream4"
+    },
+    {
+      "id": "noon",
+      "name": "Noon FM",
+      "frequency": "103.1 FM · Amman",
+      "genre": "Arabic pop",
+      "url": "https://radionoon.radioca.st/;"
+    },
+    {
+      "id": "ain",
+      "name": "Ain FM",
+      "frequency": "98.3 FM · Amman",
+      "genre": "Arabic",
+      "url": "https://radio.ainfm.site/ainfm"
+    },
+    {
+      "id": "dahab",
+      "name": "Radio Dahab",
+      "frequency": "94.1 FM · Amman",
+      "genre": "Arabic classics",
+      "url": "https://dahab.ice.infomaniak.ch/dahab-192.mp3"
+    },
+    {
+      "id": "jufm",
+      "name": "JU FM",
+      "frequency": "94.9 FM · Amman",
+      "genre": "University of Jordan",
+      "url": "https://stream.streamgenial.stream/42t0df9z0f8uv"
+    },
+    {
+      "id": "ttu",
+      "name": "TTU FM",
+      "frequency": "91.3 FM · Tafila",
+      "genre": "Tafila Technical University",
+      "url": "http://fm.ttu.edu.jo:88/broadwavehigh.mp3"
     }
   ]
 }
