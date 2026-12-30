@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Short landscape screens (phones, some head units): keep the
+         speed numeral from squeezing the driving visualisation. -->
+    <dimen name="speed_text">40sp</dimen>
+</resources>
