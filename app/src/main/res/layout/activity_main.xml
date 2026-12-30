@@ -321,7 +321,7 @@
                     android:fontFamily="sans-serif-medium"
                     android:gravity="center"
                     android:maxLines="1"
-                    android:maxWidth="340dp"
+                    android:maxWidth="430dp"
                     android:paddingStart="20dp"
                     android:paddingEnd="20dp"
                     android:text=""
