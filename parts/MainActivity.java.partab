@@ -1061,8 +1061,12 @@ loat[] distance = new float[1];
         double avgKmh = shownSeconds > 0 ? shownMeters / shownSeconds * 3.6 : 0;
         float conv = unitMph ? 0.621371f : 1f;
         String unit = unitMph ? "mph" : "km/h";
+        if (Double.isNaN(avgKmh) || Double.isInfinite(avgKmh)) avgKmh = 0;
+        // MAX can never be below the trip average (e.g. after a restore
+        // or a trip reset that kept the distance).
+        float shownMax = (float) Math.max(maxSpeedKmh, avgKmh);
         tvAvgMax.setText(String.format(Locale.US, "AVG %d · MAX %d %s",
-                Math.round(avgKmh * conv), Math.round(maxSpeedKmh * conv), unit));
+                Math.round(avgKmh * conv), Math.round(shownMax * conv), unit));
         tvDriveTime.setText(hours > 0
                 ? String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
                 : String.format(Locale.US, "%d:%02d", minutes, seconds));
@@ -1754,8 +1758,4 @@ loat[] distance = new float[1];
                     if (remoteCode > localCode) {
                         new AlertDialog.Builder(this)
                                 .setTitle("Update available")
-                                .setMessage(json.optString("versionName", "")
-                                        + " " + json.optString("notes", ""))
-                                .setPositiveButton("Download & install",
-                                        (d, w) -> downloadUpdate(apkUrl))
-         
+                                .setMessage(json.o
