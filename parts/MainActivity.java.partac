@@ -1,4 +1,8 @@
-                       .setNegativeButton("Later", null)
+ptString("versionName", "")
+                                        + " " + json.optString("notes", ""))
+                                .setPositiveButton("Download & install",
+                                        (d, w) -> downloadUpdate(apkUrl))
+                                .setNegativeButton("Later", null)
                                 .show();
                     } else {
                         Toast.makeText(this, "Already up to date",
