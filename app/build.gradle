@@ -12,8 +12,8 @@ android {
         // low-RAM aftermarket head units still running API 25.
         minSdk 25
         targetSdk 34
-        versionCode 46
-        versionName '5.9'
+        versionCode 47
+        versionName '5.10'
 
         // Head units are almost always 32-bit ARM; keeping both ARM ABIs
         // (and dropping x86 from release) keeps the APK small.
