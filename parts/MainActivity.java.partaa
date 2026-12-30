@@ -1409,7 +1409,7 @@ public class MainActivity extends Activity implements LocationListener {
                 if (path.isEmpty()) return;
                 String base = "https://tilecache.rainviewer.com" + path + "/256/";
                 OnlineTileSourceBase source = new OnlineTileSourceBase(
-                        "RainViewer", 0, 12, 256, ".png", new String[]{base}) {
+                        "RainViewer", 0, 7, 256, ".png", new String[]{base}) {
                     @Override
                     public String getTileURLString(long tileIndex) {
                         return getBaseUrl() + MapTileIndex.getZoom(tileIndex) + "/"
@@ -1749,4 +1749,4 @@ public class MainActivity extends Activity implements LocationListener {
             button.setText(R.string.place_parked);
             return;
         }
-        
+        f
