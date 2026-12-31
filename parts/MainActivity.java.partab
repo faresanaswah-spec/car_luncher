@@ -292,16 +292,27 @@ loat[] distance = new float[1];
 
     private void handleVoiceCommand(String raw) {
         String command = raw == null ? "" : raw.trim().toLowerCase(Locale.US);
-        // Station names first (Arabic + English).
+        // Station names first (Arabic + English), matched by station id
+        // so all 20 stations work by voice, not just the original eight.
+        // English phrases are specific ("play 99", "ain fm") so a bare
+        // "play" still means resume, not Play 99.5.
         String[][] stationWords = {
-                {"مزاج", "mazaj"}, {"هلا", "hala"}, {"روتانا", "rotana"},
-                {"حياة", "hayat"}, {"بلس", "bliss"}, {"مود", "mood"},
-                {"جيش", "jeish"}, {"جامعة", "ju fm"}};
+                {"mazaj", "مزاج", "mazaj"}, {"hala", "هلا", "hala"},
+                {"rotana", "روتانا", "rotana"}, {"hayat", "حياة", "hayat"},
+                {"bliss", "بلس", "bliss"}, {"mood", "مود", "mood"},
+                {"radio_jordan_english", "إنجليزي", "english radio"},
+                {"jordan_radio", "المملكة", "jordan radio"},
+                {"jeish", "جيش", "jeish"}, {"watar", "وتر", "watar"},
+                {"nai", "ناي", "nai"}, {"play995", "بلاي", "play 99"},
+                {"quran", "قرآن", "quran"}, {"fann", "فن", "fann"},
+                {"yaqeen", "يقين", "yaqeen"}, {"noon", "نون", "noon"},
+                {"ain", "عين", "ain fm"}, {"dahab", "دهب", "dahab"},
+                {"dahab", "ذهب", "dahab"},
+                {"jufm", "جامعة", "ju fm"}, {"ttu", "طفيلة", "ttu"}};
         for (String[] words : stationWords) {
-            if (command.contains(words[0]) || command.contains(words[1])) {
+            if (command.contains(words[1]) || command.contains(words[2])) {
                 for (Station station : stations) {
-                    if (station.name.toLowerCase(Locale.US).contains(words[1])
-                            || station.name.contains(words[0])) {
+                    if (station.id.equals(words[0])) {
                         playStation(station);
                         Toast.makeText(this, station.name, Toast.LENGTH_SHORT).show();
                         return;
@@ -328,9 +339,38 @@ loat[] distance = new float[1];
         } else if (command.contains("راديو") || command.contains("radio")
                 || command.contains("محطات")) {
             toggleStationDrawer();
+        } else if (command.contains("ارفع الصوت") || command.contains("علي الصوت")
+                || command.contains("علّي الصوت")
+                || command.contains("volume up") || command.contains("louder")) {
+            adjustVolumeByVoice(true);
+        } else if (command.contains("اخفض الصوت") || command.contains("وطي الصوت")
+                || command.contains("وطّي الصوت")
+                || command.contains("volume down") || command.contains("quieter")) {
+            adjustVolumeByVoice(false);
+        } else if (command.contains("كتم") || command.contains("mute")) {
+            toggleMute();
+        } else if (command.contains("طقس") || command.contains("weather")) {
+            if (weatherPanel.getVisibility() != View.VISIBLE) toggleWeatherPanel();
         } else {
             Toast.makeText(this, "“" + raw + "” ?", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private void adjustVolumeByVoice(boolean up) {
+        AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+        if (audio == null) return;
+        audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                up ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, 0);
+        int level = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+        // Keep the speed-volume base in sync so the next speed change
+        // does not undo the driver's voice adjustment.
+        baseVolume = level;
+        lastAppliedSpeedVolume = level;
+        if (seekVolume != null) seekVolume.setProgress(level);
+        updateMuteIcon();
+        Toast.makeText(this, "🔊 " + level + "/"
+                + audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
+                Toast.LENGTH_SHORT).show();
     }
 
     private void setupCardSwipe() {
@@ -535,8 +575,18 @@ loat[] distance = new float[1];
             speedVolumeOn = !speedVolumeOn;
             prefs.edit().putBoolean("speed_volume", speedVolumeOn).apply();
             AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
-            if (audio != null) {
+            if (audio != null && speedVolumeOn) {
                 baseVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC);
+            } else if (audio != null && baseVolume >= 0
+                    && audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                            == lastAppliedSpeedVolume) {
+                // Switching off while speed-boosted used to leave the
+                // boosted volume forever (base was overwritten with the
+                // boosted level). Restore the driver's manual level --
+                // unless they changed volume themselves since the boost.
+                audio.setStreamVolume(AudioManager.STREAM_MUSIC, baseVolume, 0);
+                if (seekVolume != null) seekVolume.setProgress(baseVolume);
+                updateMuteIcon();
             }
             lastAppliedSpeedVolume = -1;
             refreshSettingsLabels();
@@ -667,10 +717,10 @@ loat[] distance = new float[1];
         findViewById(R.id.btnUpdate).setOnClickListener(v -> checkForUpdate(false));
         long lastCheck = prefs.getLong("last_update_check", 0);
         if (System.currentTimeMillis() - lastCheck > 6 * 3600_000L) {
-            prefs.edit().putLong("last_update_check",
-                    System.currentTimeMillis()).apply();
-            new android.os.Handler(android.os.Looper.getMainLooper())
-                    .postDelayed(() -> checkForUpdate(true), 6000);
+            // Timestamp is written only after a successful check (in
+            // checkForUpdate): writing it here meant one offline boot
+            // silenced update checks for 6 hours.
+            handler.postDelayed(() -> checkForUpdate(true), 6000);
         }
         findViewById(R.id.btnUpdate).setOnLongClickListener(v -> {
             android.widget.EditText input = new android.widget.EditText(this);
@@ -1695,67 +1745,4 @@ loat[] distance = new float[1];
             return;
         }
         try {
-            if (visualizer != null) visualizer.release();
-            visualizer = new Visualizer(session);
-            visualizerSession = session;
-            visualizer.setCaptureSize(Visualizer.getCaptureSizeRange()[0]);
-            visualizer.setDataCaptureListener(new Visualizer.OnDataCaptureListener() {
-                @Override
-                public void onWaveFormDataCapture(Visualizer v, byte[] waveform,
-                                                  int samplingRate) {
-                }
-
-                @Override
-                public void onFftDataCapture(Visualizer v, byte[] fft,
-                                             int samplingRate) {
-                    float[] levels = new float[12];
-                    int bins = fft.length / 2;
-                    for (int bar = 0; bar < 12; bar++) {
-                        int start = (int) Math.pow(bins, bar / 12.0);
-                        int end = Math.max(start + 1,
-                                (int) Math.pow(bins, (bar + 1) / 12.0));
-                        float max = 0f;
-                        for (int i = start; i < end && i < bins; i++) {
-                            float re = fft[2 * i];
-                            float im = fft[2 * i + 1];
-                            max = Math.max(max, (float) Math.hypot(re, im));
-                        }
-                        levels[bar] = Math.min(1f, max / 90f);
-                    }
-                    eqBars.setLevels(levels);
-                }
-            }, Visualizer.getMaxCaptureRate() / 2, false, true);
-            visualizer.setEnabled(true);
-        } catch (Exception ignored) {
-            visualizer = null;
-            visualizerSession = 0;
-        }
-    }
-
-    /** Self-update: fetches {versionCode, apkUrl} JSON from the URL set
-     *  by long-pressing the update button, downloads the APK and opens
-     *  the system installer. Same signing key = installs over the top. */
-    private void checkForUpdate(boolean silent) {
-        String url = prefs.getString("update_url",
-                "https://github.com/faresanaswah-spec/car_luncher/releases/latest/download/update.json");
-        if (url.isEmpty()) {
-            if (silent) return;
-            Toast.makeText(this,
-                    "Long-press to set the update server URL first",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        if (!silent) Toast.makeText(this, "Checking for update…", Toast.LENGTH_SHORT).show();
-        new Thread(() -> {
-            try {
-                java.net.HttpURLConnection c = (java.net.HttpURLConnection)
-                        new java.net.URL(url).openConnection();
-                c.setConnectTimeout(8_000);
-                c.setReadTimeout(8_000);
-                java.io.BufferedReader r = new java.io.BufferedReader(
-                        new java.io.InputStreamReader(c.getInputStream()));
-                StringBuilder sb = new StringBuilder();
-                String line;
-                while ((line = r.readLine()) != null) sb.append(line);
-                org.json.JSONObject json = new org.json.JSONObject(sb.toString());
-                int remoteCode = json.getI
+            if (visualizer != null) vi
