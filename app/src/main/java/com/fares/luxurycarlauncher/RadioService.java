@@ -297,6 +297,11 @@ public class RadioService extends Service {
         if (player.getCurrentMediaItemIndex() != currentIndex) {
             player.seekTo(currentIndex, C.TIME_UNSET);
         }
+        // After a stream error ExoPlayer sits in STATE_IDLE and seek+play
+        // alone never restarts it: tapping the same station (or play after
+        // pausing during "retrying") left the UI showing playing with no
+        // sound and no error. prepare() is what actually retries.
+        if (player.getPlaybackState() == Player.STATE_IDLE) player.prepare();
         player.play();
         saveState(true);
         updateNotification(false);
@@ -314,6 +319,7 @@ public class RadioService extends Service {
             ensurePrepared();
             // Jump to the live edge instead of resuming minutes behind.
             player.seekTo(currentIndex, C.TIME_UNSET);
+            if (player.getPlaybackState() == Player.STATE_IDLE) player.prepare();
             player.play();
             saveState(true);
         }
