@@ -1,8 +1,74 @@
-nt("versionCode");
+sualizer.release();
+            visualizer = new Visualizer(session);
+            visualizerSession = session;
+            visualizer.setCaptureSize(Visualizer.getCaptureSizeRange()[0]);
+            visualizer.setDataCaptureListener(new Visualizer.OnDataCaptureListener() {
+                @Override
+                public void onWaveFormDataCapture(Visualizer v, byte[] waveform,
+                                                  int samplingRate) {
+                }
+
+                @Override
+                public void onFftDataCapture(Visualizer v, byte[] fft,
+                                             int samplingRate) {
+                    float[] levels = new float[12];
+                    int bins = fft.length / 2;
+                    for (int bar = 0; bar < 12; bar++) {
+                        int start = (int) Math.pow(bins, bar / 12.0);
+                        int end = Math.max(start + 1,
+                                (int) Math.pow(bins, (bar + 1) / 12.0));
+                        float max = 0f;
+                        for (int i = start; i < end && i < bins; i++) {
+                            float re = fft[2 * i];
+                            float im = fft[2 * i + 1];
+                            max = Math.max(max, (float) Math.hypot(re, im));
+                        }
+                        levels[bar] = Math.min(1f, max / 90f);
+                    }
+                    eqBars.setLevels(levels);
+                }
+            }, Visualizer.getMaxCaptureRate() / 2, false, true);
+            visualizer.setEnabled(true);
+        } catch (Exception ignored) {
+            visualizer = null;
+            visualizerSession = 0;
+        }
+    }
+
+    /** Self-update: fetches {versionCode, apkUrl} JSON from the URL set
+     *  by long-pressing the update button, downloads the APK and opens
+     *  the system installer. Same signing key = installs over the top. */
+    private void checkForUpdate(boolean silent) {
+        String url = prefs.getString("update_url",
+                "https://github.com/faresanaswah-spec/car_luncher/releases/latest/download/update.json");
+        if (url.isEmpty()) {
+            if (silent) return;
+            Toast.makeText(this,
+                    "Long-press to set the update server URL first",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!silent) Toast.makeText(this, "Checking for update…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection)
+                        new java.net.URL(url).openConnection();
+                c.setConnectTimeout(8_000);
+                c.setReadTimeout(8_000);
+                java.io.BufferedReader r = new java.io.BufferedReader(
+                        new java.io.InputStreamReader(c.getInputStream()));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = r.readLine()) != null) sb.append(line);
+                org.json.JSONObject json = new org.json.JSONObject(sb.toString());
+                int remoteCode = json.getInt("versionCode");
+                prefs.edit().putLong("last_update_check",
+                        System.currentTimeMillis()).apply();
                 String apkUrl = json.getString("apkUrl");
                 int localCode = getPackageManager()
                         .getPackageInfo(getPackageName(), 0).versionCode;
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     if (remoteCode > localCode) {
                         new AlertDialog.Builder(this)
                                 .setTitle("Update available")
