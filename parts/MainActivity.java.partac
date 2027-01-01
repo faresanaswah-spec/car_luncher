@@ -1,4 +1,19 @@
-sualizer.release();
+     startRadioWithAction(RadioService.ACTION_PLAY_STATION, index);
+        }
+    }
+
+    /** Real FFT levels from the radio audio session drive the bars.
+     *  Needs RECORD_AUDIO; without it the bars fall back to animation. */
+    private void attachVisualizer(final EqualizerBarsView eqBars) {
+        int session = radioService != null ? radioService.getAudioSessionId() : 0;
+        if (session == 0 || session == visualizerSession) return;
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 77);
+            return;
+        }
+        try {
+            if (visualizer != null) visualizer.release();
             visualizer = new Visualizer(session);
             visualizerSession = session;
             visualizer.setCaptureSize(Visualizer.getCaptureSizeRange()[0]);
