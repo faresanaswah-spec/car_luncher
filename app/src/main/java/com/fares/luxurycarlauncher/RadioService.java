@@ -216,13 +216,16 @@ public class RadioService extends Service {
     @Override
     public boolean onUnbind(Intent intent) {
         bound = false;
-        if (!isPlaying()) stopSelf();
+        // playWhenReady, not isPlaying: while buffering/retrying in a
+        // tunnel isPlaying() is false, and stopping here killed the
+        // retry loop the moment the Activity was destroyed/recreated.
+        if (!isPlayWhenReady()) stopSelf();
         return false;
     }
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        if (!isPlaying()) stopSelf();
+        if (!isPlayWhenReady()) stopSelf();
         super.onTaskRemoved(rootIntent);
     }
 
