@@ -74,6 +74,7 @@ public class EqualizerBarsView extends View {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         attached = true;
+        removeCallbacks(frame); // never stack two frame loops
         if (playing) post(frame);
     }
 
