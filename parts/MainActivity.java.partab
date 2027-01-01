@@ -119,6 +119,21 @@ loat[] distance = new float[1];
         BoundingBox area = new BoundingBox(lat + 0.06, lon + 0.08, lat - 0.06, lon - 0.08);
         Button button = findViewById(R.id.btnOfflineMap);
         try {
+            // Force the bulk-allowed OSM source for the download and
+            // pre-check its policy: CacheManager throws inside an
+            // AsyncTask (uncatchable crash) if the active source
+            // forbids bulk download.
+            if (!satelliteMap) map.setTileSource(OSM_SOURCE);
+            org.osmdroid.tileprovider.tilesource.ITileSource active =
+                    map.getTileProvider().getTileSource();
+            if (active instanceof org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
+                    && !((org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase) active)
+                            .getTileSourcePolicy().acceptsBulkDownload()) {
+                Toast.makeText(this,
+                        "Offline download unavailable for this map style",
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
             CacheManager cache = new CacheManager(map);
             int tiles = cache.possibleTilesInArea(area, 12, 15);
             offlineDownloading = true;
@@ -1712,34 +1727,4 @@ loat[] distance = new float[1];
 
     private void toggleRadio() {
         stopLocalMusic();
-        if (radioService != null && radioStarted) {
-            radioService.toggle();
-        } else {
-            startRadioWithAction(RadioService.ACTION_TOGGLE, -1);
-        }
-    }
-
-    private void nextStation() {
-        if (radioService != null && radioStarted) {
-            radioService.next();
-        } else {
-            startRadioWithAction(RadioService.ACTION_NEXT, -1);
-        }
-    }
-
-    private void previousStation() {
-        if (radioService != null && radioStarted) {
-            radioService.previous();
-        } else {
-            startRadioWithAction(RadioService.ACTION_PREVIOUS, -1);
-        }
-    }
-
-    private void playStation(Station station) {
-        stopLocalMusic();
-        int index = stations.indexOf(station);
-        if (index < 0) return;
-        if (radioService != null && radioStarted) {
-            radioService.playStation(index);
-        } else {
-       
+        i
