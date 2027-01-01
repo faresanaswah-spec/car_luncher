@@ -118,8 +118,8 @@ public final class WeatherClient {
                 for (int i = 1; dates != null && i < dates.length(); i++) {
                     Date date = in.parse(dates.optString(i));
                     lines.add((date != null ? out.format(date) : dates.optString(i))
-                            + "   " + Math.round(mins.optDouble(i)) + "° – "
-                            + Math.round(maxs.optDouble(i)) + "°C · "
+                            + "   " + Math.round(mins != null ? mins.optDouble(i) : 0) + "° – "
+                            + Math.round(maxs != null ? maxs.optDouble(i) : 0) + "°C · "
                             + describe(codes != null ? codes.optInt(i, -1) : -1));
                 }
             }
