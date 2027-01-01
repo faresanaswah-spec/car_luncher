@@ -1,4 +1,34 @@
-     startRadioWithAction(RadioService.ACTION_PLAY_STATION, index);
+f (radioService != null && radioStarted) {
+            radioService.toggle();
+        } else {
+            startRadioWithAction(RadioService.ACTION_TOGGLE, -1);
+        }
+    }
+
+    private void nextStation() {
+        if (radioService != null && radioStarted) {
+            radioService.next();
+        } else {
+            startRadioWithAction(RadioService.ACTION_NEXT, -1);
+        }
+    }
+
+    private void previousStation() {
+        if (radioService != null && radioStarted) {
+            radioService.previous();
+        } else {
+            startRadioWithAction(RadioService.ACTION_PREVIOUS, -1);
+        }
+    }
+
+    private void playStation(Station station) {
+        stopLocalMusic();
+        int index = stations.indexOf(station);
+        if (index < 0) return;
+        if (radioService != null && radioStarted) {
+            radioService.playStation(index);
+        } else {
+            startRadioWithAction(RadioService.ACTION_PLAY_STATION, index);
         }
     }
 
