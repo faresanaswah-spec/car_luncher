@@ -1247,6 +1247,18 @@ loat[] distance = new float[1];
         });
     }
 
+    // Same OSM tiles as MAPNIK, but with a policy that permits the
+    // small-area offline download (MAPNIK's policy throws
+    // TileSourcePolicyException in CacheManager and crashes).
+    private static final org.osmdroid.tileprovider.tilesource.XYTileSource OSM_SOURCE =
+            new org.osmdroid.tileprovider.tilesource.XYTileSource(
+                    "Mapnik", 0, 19, 256, ".png",
+                    new String[]{"https://tile.openstreetmap.org/"},
+                    "© OpenStreetMap contributors",
+                    new org.osmdroid.tileprovider.tilesource.TileSourcePolicy(2,
+                            org.osmdroid.tileprovider.tilesource.TileSourcePolicy
+                                    .FLAG_USER_AGENT_MEANINGFUL));
+
     private static final OnlineTileSourceBase SATELLITE_SOURCE = new OnlineTileSourceBase(
             "EsriWorldImagery", 0, 18, 256, ".jpg",
             new String[]{"https://server.arcgisonline.com/ArcGIS/rest/services/"
@@ -1260,7 +1272,7 @@ loat[] distance = new float[1];
 
     private void applyMapStyle() {
         if (map == null) return;
-        map.setTileSource(satelliteMap ? SATELLITE_SOURCE : TileSourceFactory.MAPNIK);
+        map.setTileSource(satelliteMap ? SATELLITE_SOURCE : OSM_SOURCE);
         TextView attribution = findViewById(R.id.tvAttribution);
         if (attribution != null) {
             attribution.setText(satelliteMap
@@ -1730,19 +1742,4 @@ loat[] distance = new float[1];
         if (radioService != null && radioStarted) {
             radioService.playStation(index);
         } else {
-            startRadioWithAction(RadioService.ACTION_PLAY_STATION, index);
-        }
-    }
-
-    /** Real FFT levels from the radio audio session drive the bars.
-     *  Needs RECORD_AUDIO; without it the bars fall back to animation. */
-    private void attachVisualizer(final EqualizerBarsView eqBars) {
-        int session = radioService != null ? radioService.getAudioSessionId() : 0;
-        if (session == 0 || session == visualizerSession) return;
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-                != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 77);
-            return;
-        }
-        try {
-            if (visualizer != null) vi
+       
