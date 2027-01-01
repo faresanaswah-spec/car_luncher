@@ -102,6 +102,9 @@ public class DrivingVisualizationView extends View {
 
     public void setSpeedKmh(float kmh) {
         boolean wasMoving = speedKmh > 0.5f;
+        // A NaN fix would poison phase forever (dashes never return).
+        if (Float.isNaN(kmh) || Float.isInfinite(kmh)) kmh = 0f;
+        if (Float.isNaN(phase) || Float.isInfinite(phase)) phase = 0f;
         speedKmh = Math.max(0f, kmh);
         if (speedKmh > 0.5f && !wasMoving && attached) {
             lastFrameMs = 0L;
