@@ -95,8 +95,11 @@ public final class SpeedLimitClient {
         String value = raw.trim().toLowerCase(Locale.US);
         try {
             if (value.endsWith("mph")) {
-                return Math.round(Float.parseFloat(
+                int mphLimit = Math.round(Float.parseFloat(
                         value.replace("mph", "").trim()) * 1.60934f);
+                // Same plausibility window as km/h: a bogus "200 mph"
+                // tag used to display a 322 limit badge.
+                return mphLimit >= 10 && mphLimit <= 160 ? mphLimit : 0;
             }
             value = value.replace("km/h", "").replace("kmh", "").trim();
             int limit = Math.round(Float.parseFloat(value));
