@@ -244,7 +244,13 @@ public class MainActivity extends Activity implements LocationListener {
     private int baseVolume = -1;
     private int lastAppliedSpeedVolume = -1;
     private long lastTouchMs = System.currentTimeMillis();
-    private boolean offlineDownloading = false;
+    // Static: a recreate during download must not allow a second
+    // CacheManager writing the same tile cache concurrently.
+    private static boolean offlineDownloading = false;
+    private boolean updateCheckRunning = false;
+    private boolean updateDownloadRunning = false;
+    private MapTileProviderBasic rainProvider;
+    private int localTrackGeneration = 0;
     private org.json.JSONObject dailyMeters = new org.json.JSONObject();
     private long lastCameraCheckMs = 0;
     private double lastCameraLat = 0, lastCameraLon = 0;
@@ -302,6 +308,16 @@ public class MainActivity extends Activity implements LocationListener {
         }
     }
 
+    /** Stored distances must never display negative/NaN after a restore. */
+    private static double saneMeters(float value) {
+        return Float.isNaN(value) || Float.isInfinite(value) || value < 0 ? 0 : value;
+    }
+
+    private static float saneSpeed(float value) {
+        return Float.isNaN(value) || Float.isInfinite(value) || value < 0
+                ? 0f : Math.min(value, 300f);
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -351,12 +367,22 @@ public class MainActivity extends Activity implements LocationListener {
         } catch (Exception ignored) {
             dailyMeters = new org.json.JSONObject();
         }
-        tripMeters = prefs.getFloat("trip_meters", 0f);
-        driveSeconds = prefs.getLong("drive_seconds", 0L);
-        tripBMeters = prefs.getFloat("trip_b_meters", 0f);
-        driveBSeconds = prefs.getLong("drive_b_seconds", 0L);
+        tripMeters = saneMeters(prefs.getFloat("trip_meters", 0f));
+        driveSeconds = Math.max(0L, prefs.getLong("drive_seconds", 0L));
+        tripBMeters = saneMeters(prefs.getFloat("trip_b_meters", 0f));
+        driveBSeconds = Math.max(0L, prefs.getLong("drive_b_seconds", 0L));
         activeTripB = prefs.getBoolean("active_trip_b", false);
-        maxSpeedKmh = prefs.getFloat("max_speed_kmh", 0f);
+        maxSpeedKmh = saneSpeed(prefs.getFloat("max_speed_kmh", 0f));
+        totalMeters = saneMeters((float) totalMeters);
+        lastServiceMeters = saneMeters((float) lastServiceMeters);
+        if (parkedLat < -90 || parkedLat > 90 || parkedLon < -180 || parkedLon > 180) {
+            parkedLat = 0; parkedLon = 0;
+        }
+        harshBrakes = Math.max(0, harshBrakes);
+        harshAccels = Math.max(0, harshAccels);
+        overspeedLimit = Math.max(0, Math.min(200, overspeedLimit));
+        fuelUse = Math.max(0, Math.min(40, fuelUse));
+        serviceIntervalKm = Math.max(0, serviceIntervalKm);
         // After the loads above: pruning/resetting earlier ran on the empty
         // default JSONObject (prune was a no-op, so the daily log grew
         // forever) and the daily reset saved "{}" over the stored history.
@@ -455,6 +481,7 @@ public class MainActivity extends Activity implements LocationListener {
             webYouTube.destroy();
             webYouTube = null;
         }
+        disableRainRadar();
         if (map != null) map.onDetach();
         if (radioService != null) radioService.setListener(null);
         if (radioBound) {
@@ -899,23 +926,48 @@ public class MainActivity extends Activity implements LocationListener {
         }).start();
     }
 
+    private boolean localIsPlaying() {
+        try {
+            return localPlayer != null && localPlayer.isPlaying();
+        } catch (IllegalStateException errorState) {
+            return false;
+        }
+    }
+
     private void playTrack(int index) {
         if (index < 0 || index >= tracks.size()) return;
         // Local music takes over from the radio.
         if (radioService != null && radioService.isPlayWhenReady()) toggleRadio();
+        // prepareAsync + generation guard: synchronous prepare() on the
+        // UI thread froze the whole launcher on a slow/corrupt USB file,
+        // and a stale prepared-callback must not start a track the
+        // driver has already skipped past.
+        final int generation = ++localTrackGeneration;
         try {
             if (localPlayer == null) {
                 localPlayer = new MediaPlayer();
                 localPlayer.setOnCompletionListener(mp -> musicNext());
+                localPlayer.setOnErrorListener((mp, what, extra) -> {
+                    runOnUiThread(() -> {
+                        Toast.makeText(this, "Could not play this file",
+                                Toast.LENGTH_SHORT).show();
+                        updateMusicUi();
+                    });
+                    return true;
+                });
             }
             localPlayer.reset();
             Uri uri = Uri.withAppendedPath(
                     MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
                     String.valueOf(tracks.get(index).id));
             localPlayer.setDataSource(this, uri);
-            localPlayer.prepare();
-            localPlayer.start();
             localIndex = index;
+            localPlayer.setOnPreparedListener(mp -> {
+                if (generation != localTrackGeneration) return;
+                try { mp.start(); } catch (IllegalStateException ignored) {}
+                updateMusicUi();
+            });
+            localPlayer.prepareAsync();
         } catch (Exception e) {
             Toast.makeText(this, "Could not play this file", Toast.LENGTH_SHORT).show();
         }
@@ -924,14 +976,19 @@ public class MainActivity extends Activity implements LocationListener {
     }
 
     private void stopLocalMusic() {
-        if (localPlayer != null && localPlayer.isPlaying()) localPlayer.pause();
+        localTrackGeneration++; // cancel any pending prepared-start
+        if (localIsPlaying()) localPlayer.pause();
         updateMusicUi();
     }
 
     private void musicPlayPause() {
         if (localIndex >= 0 && localPlayer != null) {
-            if (localPlayer.isPlaying()) localPlayer.pause();
-            else localPlayer.start();
+            try {
+                if (localIsPlaying()) localPlayer.pause();
+                else localPlayer.start();
+            } catch (IllegalStateException ignored) {
+                // Player still preparing or in error state.
+            }
             updateMusicUi();
         } else {
             dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
@@ -954,17 +1011,8 @@ public class MainActivity extends Activity implements LocationListener {
         }
     }
 
-    /** Sends a media key to the active session (e.g. phone over Bluetooth). */
-    private void dispatchMediaKey(int keyCode) {
-        AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
-        if (audio == null) return;
-        audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, keyCode));
-        audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, keyCode));
-        Toast.makeText(this, "Sent to Bluetooth device", Toast.LENGTH_SHORT).show();
-    }
-
     private void updateMusicUi() {
-        boolean localPlaying = localPlayer != null && localPlayer.isPlaying();
+        boolean localPlaying = localIsPlaying();
         ImageButton play = findViewById(R.id.btnMusicPlay);
         if (play != null) {
             play.setImageResource(localPlaying ? R.drawable.ic_pause : R.drawable.ic_play);
@@ -975,6 +1023,14 @@ public class MainActivity extends Activity implements LocationListener {
                     ? (localPlaying ? "♪ " : "❚❚ ") + tracks.get(localIndex).title
                     : "Bluetooth / phone music — use the controls below");
         }
+    }
+
+    private void dispatchMediaKey(int keyCode) {
+        AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+        if (audio == null) return;
+        audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, keyCode));
+        audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, keyCode));
+        Toast.makeText(this, "Sent to Bluetooth device", Toast.LENGTH_SHORT).show();
     }
 
     // ---- YouTube inside the launcher ----
@@ -1420,8 +1476,8 @@ public class MainActivity extends Activity implements LocationListener {
                 runOnUiThread(() -> {
                     disableRainRadar();
                     if (!rainRadar || map == null) return;
-                    rainOverlay = new TilesOverlay(
-                            new MapTileProviderBasic(this, source), this);
+                    rainProvider = new MapTileProviderBasic(this, source);
+                    rainOverlay = new TilesOverlay(rainProvider, this);
                     rainOverlay.setLoadingBackgroundColor(android.graphics.Color.TRANSPARENT);
                     float[] alpha = {
                             1, 0, 0, 0, 0,
@@ -1444,6 +1500,12 @@ public class MainActivity extends Activity implements LocationListener {
             map.getOverlays().remove(rainOverlay);
             rainOverlay = null;
             map.invalidate();
+        }
+        // Detach the tile provider too: toggling radar repeatedly used
+        // to leak a provider (and its download threads) every time.
+        if (rainProvider != null) {
+            try { rainProvider.detach(); } catch (Exception ignored) {}
+            rainProvider = null;
         }
     }
 
@@ -1472,37 +1534,84 @@ public class MainActivity extends Activity implements LocationListener {
 
     private void readBackup(Uri uri) {
         try {
+            // Bounded read: an arbitrary picked file must not OOM a
+            // low-RAM head unit, and only known keys with the right
+            // type are restored -- a wrong-typed value (e.g. a string
+            // where getFloat() is read) crashed every later launch.
             StringBuilder sb = new StringBuilder();
             try (java.io.BufferedReader reader = new java.io.BufferedReader(
                     new java.io.InputStreamReader(getContentResolver().openInputStream(uri),
                             java.nio.charset.StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) sb.append(line);
+                char[] buffer = new char[8192];
+                int read;
+                while ((read = reader.read(buffer)) != -1) {
+                    sb.append(buffer, 0, read);
+                    if (sb.length() > 512 * 1024) {
+                        throw new IllegalArgumentException("backup too large");
+                    }
+                }
             }
             org.json.JSONObject root = new org.json.JSONObject(sb.toString());
+            java.util.Set<String> boolKeys = new HashSet<>(java.util.Arrays.asList(
+                    "active_trip_b", "auto_brightness", "auto_start_radio", "auto_zoom",
+                    "battery_saver", "clock_24h", "daily_trip_reset", "drive_lock",
+                    "full_map", "heading_up", "rain_radar", "route_trail",
+                    "satellite_map", "screensaver", "speed_volume", "unit_mph",
+                    "radio_was_playing"));
+            java.util.Set<String> intKeys = new HashSet<>(java.util.Arrays.asList(
+                    "accent_index", "eq_preset", "fuel_use", "harsh_accels",
+                    "harsh_brakes", "overspeed_limit", "service_interval_km"));
+            java.util.Set<String> longKeys = new HashSet<>(java.util.Arrays.asList(
+                    "drive_b_seconds", "drive_seconds", "last_update_check"));
+            java.util.Set<String> floatKeys = new HashSet<>(java.util.Arrays.asList(
+                    "last_service_meters", "max_speed_kmh", "parked_lat", "parked_lon",
+                    "screen_brightness", "total_meters", "trip_b_meters", "trip_meters",
+                    "home_lat", "home_lon", "work_lat", "work_lon"));
+            java.util.Set<String> stringKeys = new HashSet<>(java.util.Arrays.asList(
+                    "auto_launch_app", "daily_meters", "fuel_log", "language",
+                    "last_station_id", "pinned_apps", "recent_apps",
+                    "trip_reset_day", "update_url"));
             SharedPreferences.Editor editor = prefs.edit();
             java.util.Iterator<String> keys = root.keys();
-            while (keys.hasNext()) {
+            int restored = 0;
+            while (keys.hasNext() && restored < 200) {
                 String key = keys.next();
                 Object value = root.get(key);
-                if (value instanceof Boolean) editor.putBoolean(key, (Boolean) value);
-                else if (value instanceof Integer) editor.putInt(key, (Integer) value);
-                else if (value instanceof Long) editor.putLong(key, (Long) value);
-                else if (value instanceof Double) editor.putFloat(key, ((Double) value).floatValue());
-                else if (value instanceof org.json.JSONArray) {
+                if (value == org.json.JSONObject.NULL) continue;
+                if (boolKeys.contains(key) && value instanceof Boolean) {
+                    editor.putBoolean(key, (Boolean) value); restored++;
+                } else if (intKeys.contains(key) && value instanceof Number) {
+                    editor.putInt(key, ((Number) value).intValue()); restored++;
+                } else if (longKeys.contains(key) && value instanceof Number) {
+                    editor.putLong(key, Math.max(0L, ((Number) value).longValue()));
+                    restored++;
+                } else if (floatKeys.contains(key) && value instanceof Number) {
+                    float f = ((Number) value).floatValue();
+                    if (!Float.isNaN(f) && !Float.isInfinite(f)) {
+                        editor.putFloat(key, f); restored++;
+                    }
+                } else if (stringKeys.contains(key) && value instanceof String) {
+                    String text = (String) value;
+                    // History strings are bounded in-app; bound them here too.
+                    if (text.length() <= 64 * 1024) {
+                        editor.putString(key, text); restored++;
+                    }
+                } else if ("favorite_stations".equals(key)
+                        && value instanceof org.json.JSONArray) {
                     // String sets (favourite stations) serialise as JSON
                     // arrays; restoring them as a plain string made
                     // getStringSet() throw ClassCastException on launch.
                     org.json.JSONArray array = (org.json.JSONArray) value;
                     java.util.Set<String> set = new HashSet<>();
-                    for (int i = 0; i < array.length() && set.size() < 500; i++) {
+                    for (int i = 0; i < array.length() && set.size() < 100; i++) {
                         String item = array.optString(i, "");
-                        if (!item.isEmpty()) set.add(item);
+                        if (!item.isEmpty() && item.length() <= 128) set.add(item);
                     }
-                    editor.putStringSet(key, set);
+                    editor.putStringSet(key, set); restored++;
                 }
-                else editor.putString(key, String.valueOf(value));
+                // Unknown / wrong-typed keys are dropped, never stored.
             }
+            if (restored == 0) throw new IllegalArgumentException("empty backup");
             editor.apply();
             Toast.makeText(this, "Settings restored", Toast.LENGTH_SHORT).show();
             recreate();
@@ -1510,7 +1619,6 @@ public class MainActivity extends Activity implements LocationListener {
             Toast.makeText(this, "Restore failed — not a valid backup", Toast.LENGTH_LONG).show();
         }
     }
-
 
     // ---- Nearby places (OpenStreetMap Overpass, no key) ----
     private void openPoiPanel() {
@@ -1618,135 +1726,3 @@ public class MainActivity extends Activity implements LocationListener {
                 rows.removeAllViews();
                 if (results.isEmpty()) {
                     rows.addView(poiRow("—", ""));
-                    return;
-                }
-                int shown = 0;
-                for (Object[] result : results) {
-                    if (shown++ >= 15) break;
-                    float metres = (Float) result[1];
-                    String distance = metres < 1000f
-                            ? Math.round(metres) + " m"
-                            : String.format(Locale.US, "%.1f km", metres / 1000f);
-                    TextView row = poiRow((String) result[0], distance);
-                    final double pLat = (Double) result[2];
-                    final double pLon = (Double) result[3];
-                    final String name = (String) result[0];
-                    row.setOnClickListener(v -> {
-                        try {
-                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(
-                                    String.format(Locale.US, "geo:%.6f,%.6f?q=%.6f,%.6f(%s)",
-                                            pLat, pLon, pLat, pLon, Uri.encode(name)))));
-                        } catch (Exception e) {
-                            Toast.makeText(this, "No navigation app found",
-                                    Toast.LENGTH_SHORT).show();
-                        }
-                    });
-                    rows.addView(row);
-                }
-            });
-        }).start();
-    }
-
-    private TextView poiRow(String name, String distance) {
-        TextView row = new TextView(this);
-        row.setText(distance.isEmpty() ? name : name + "   ·   " + distance);
-        row.setTextColor(Color.parseColor("#F4F6F8"));
-        row.setTextSize(15.5f);
-        float density = getResources().getDisplayMetrics().density;
-        row.setPadding((int) (6 * density), (int) (14 * density),
-                (int) (6 * density), (int) (14 * density));
-        row.setBackgroundResource(R.drawable.bg_chip);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = (int) (8 * density);
-        row.setLayoutParams(lp);
-        return row;
-    }
-
-
-    private void wirePlaceButton(int viewId, String key, String emoji) {
-        View button = findViewById(viewId);
-        button.setOnClickListener(v -> {
-            float lat = prefs.getFloat(key + "_lat", 0f);
-            float lon = prefs.getFloat(key + "_lon", 0f);
-            if (lat == 0f && lon == 0f) {
-                Toast.makeText(this, emoji + " Long-press here while parked there to save it",
-                        Toast.LENGTH_LONG).show();
-                return;
-            }
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(
-                        String.format(Locale.US, "geo:%f,%f?q=%f,%f(%s)",
-                                lat, lon, lat, lon, Uri.encode(key)))));
-            } catch (Exception e) {
-                Toast.makeText(this, "No navigation app found", Toast.LENGTH_SHORT).show();
-            }
-        });
-        button.setOnLongClickListener(v -> {
-            if (lastLocation == null) {
-                Toast.makeText(this, "Waiting for GPS…", Toast.LENGTH_SHORT).show();
-                return true;
-            }
-            prefs.edit()
-                    .putFloat(key + "_lat", (float) lastLocation.getLatitude())
-                    .putFloat(key + "_lon", (float) lastLocation.getLongitude())
-                    .apply();
-            Toast.makeText(this, emoji + " Saved current location",
-                    Toast.LENGTH_SHORT).show();
-            return true;
-        });
-    }
-
-    private void checkPrayerAlert() {
-        java.util.List<String> times = WeatherClient.prayerTimesToday;
-        if (times == null || times.isEmpty()) return;
-        String now = new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
-        for (String entry : times) {
-            String[] parts = entry.split("\\|");
-            if (parts.length == 2 && parts[0].equals(now)
-                    && !entry.equals(lastPrayerAlertKey)) {
-                lastPrayerAlertKey = entry;
-                Toast.makeText(this, "🕌 حان وقت صلاة " + parts[1] + " · " + parts[0],
-                        Toast.LENGTH_LONG).show();
-                try {
-                    new ToneGenerator(AudioManager.STREAM_MUSIC, 70)
-                            .startTone(ToneGenerator.TONE_PROP_BEEP, 600);
-                } catch (Exception ignored) {
-                }
-            }
-        }
-    }
-
-    private void writeGpx(Uri uri) {
-        try {
-            StringBuilder gpx = new StringBuilder();
-            gpx.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
-            gpx.append("<gpx version=\"1.1\" creator=\"LuxuryCarLauncher\">")
-                    .append("<trk><name>Route</name><trkseg>\n");
-            for (GeoPoint point : trailPoints) {
-                gpx.append(String.format(Locale.US,
-                        "<trkpt lat=\"%.6f\" lon=\"%.6f\"></trkpt>\n",
-                        point.getLatitude(), point.getLongitude()));
-            }
-            gpx.append("</trkseg></trk></gpx>\n");
-            try (java.io.OutputStream out = getContentResolver().openOutputStream(uri)) {
-                out.write(gpx.toString().getBytes(
-                        java.nio.charset.StandardCharsets.UTF_8));
-            }
-            Toast.makeText(this, "Route exported (" + trailPoints.size() + " points)",
-                    Toast.LENGTH_SHORT).show();
-        } catch (Exception e) {
-            Toast.makeText(this, "Export failed", Toast.LENGTH_SHORT).show();
-        }
-    }
-
-
-    private void refreshParkedButton() {
-        Button button = findViewById(R.id.btnParkedPlace);
-        if (button == null) return;
-        if (parkedLat == 0 || lastLocation == null) {
-            button.setText(R.string.place_parked);
-            return;
-        }
-        f
